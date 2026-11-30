@@ -111,6 +111,9 @@ backend/
 
 ### MongoDB 配置
 
+配置副本集地址与凭据请填写 `backend/.env` 中的 `MONGODB_URL`，并将
+`MONGODB_DB_NAME` 设为 `quali-board`。配置模板见 `.env.example`。
+
 ### 独立数据网关（迁移阶段）
 
 可通过 `DATA_GATEWAY_URL` 配置独立产线故障数据网关，例如
@@ -137,8 +140,8 @@ MongoDB。未配置 `DATA_GATEWAY_URL` 时才使用旧实现。
 物料筛选范围。网关不可用时返回 502，超时和无效响应会转换为统一错误；认证、设置、
 Session、邮件和 MES 影像仍由本服务负责。
 
-- **端口**: 27019 (非默认端口)
-- **数据库**: quality_monitoring
+- **副本集**: `rs0`，端口 `27017`
+- **数据库**: `quali-board`
 - **集合**: configs (存储所有配置)
 
 ### 配置存储结构
@@ -226,8 +229,8 @@ Session、邮件和 MES 影像仍由本服务负责。
 |------|------|--------|
 | `APP_NAME` | 应用名称 | QualiBoard |
 | `DEBUG` | 调试模式 | true |
-| `MONGODB_URL` | MongoDB 连接地址 | mongodb://10.17.154.252:27019 |
-| `MONGODB_DB_NAME` | 数据库名称 | quality_monitoring |
+| `MONGODB_URL` | 副本集连接 URI（含认证信息） | 必填，见 `backend/.env.example` |
+| `MONGODB_DB_NAME` | 数据库名称 | `quali-board` |
 | `SESSION_EXPIRE_DAYS` | Session 过期天数 | 30 |
 | `LOG_DIR` | 日志目录 | logs |
 | `LOG_LEVEL` | 日志级别 | INFO |

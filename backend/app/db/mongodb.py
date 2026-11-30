@@ -20,6 +20,8 @@ mongodb = MongoDB()
 async def connect_to_mongo() -> None:
     """连接 MongoDB"""
     settings = get_settings()
+    if not settings.MONGODB_URL.strip():
+        raise RuntimeError("必须配置 MONGODB_URL")
     mongodb.client = AsyncIOMotorClient(settings.MONGODB_URL)
     mongodb.db = mongodb.client[settings.MONGODB_DB_NAME]
 

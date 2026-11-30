@@ -8,7 +8,7 @@ QualiBoard 是面向生产质量团队的一体化监控平台，聚合 MES、SA
 |---|---|
 | 前端 | React 19 + Vite 6 + TypeScript + Tailwind CSS v4 |
 | 后端 | FastAPI + Motor + Pydantic + Loguru |
-| 数据库 | MongoDB `quality_monitoring`，默认端口 `27019` |
+| 数据库 | MongoDB 副本集 `rs0`，数据库 `quali-board` |
 | 认证 | 本地账号密码登录，双 Token 自动刷新，Session 存储于 MongoDB |
 | 数据采集 | 数据网关负责 SAP/HANA 同步，质量监控保留 MES/SCS 数据 |
 
@@ -59,7 +59,7 @@ DEFAULT_ADMIN_PASSWORD=<strong-password>
 
 ```bash
 cp backend/.env.example backend/.env
-# 编辑 backend/.env，至少配置 DATA_GATEWAY_URL
+# 编辑 backend/.env，配置 DATA_GATEWAY_URL 和 MONGODB_URL
 ./start.sh
 ```
 
@@ -70,6 +70,7 @@ cp backend/.env.example backend/.env
 
 ```bash
 cp docker/.env.example docker/.env
+# 创建权限为 600 的 docker/.env.mongo，填写 MONGODB_URL 和 MONGODB_DB_NAME
 docker compose -f docker/compose.yaml up -d --build
 ```
 
@@ -105,7 +106,8 @@ chmod +x deploy.sh
 
 ```bash
 DEBUG=false
-MONGODB_URL=mongodb://10.17.154.252:27019
+MONGODB_URL='mongodb://quali-board:REPLACE_WITH_PASSWORD@10.17.159.232:27017,10.17.159.228:27017,10.17.158.254:27017/quali-board?authSource=admin&replicaSet=rs0'
+MONGODB_DB_NAME=quali-board
 JWT_SECRET=
 ALERT_TOKEN_SECRET=
 DEFAULT_ADMIN_USERNAME=
@@ -229,7 +231,7 @@ QualityMonitoringSystem/
 
 ## MongoDB Collections
 
-数据库名：`quality_monitoring`
+数据库名：`quali-board`
 
 | 集合 | 说明 | 关键字段 |
 |---|---|---|
@@ -276,9 +278,10 @@ RTY 日期筛选使用订单的 `GSTRS`（计划开始时间），故障按所�
 SCS 历史采集和数据修复脚本已归档，不得配置自动调度。归档范围和人工恢复约束见
 [`docs/sync-scripts.md`](docs/sync-scripts.md)。
 
-MFR 看板通过 `/api/mfr/dashboard` 提供。故障日期取自与换件关联的 DOA 申报单号，例如
-`KX202610310012` 对应 2026-10-31。以 SCS 销售订单号的 XNC 前缀判定 5000 公司，统计该范围内可唯一关联整机的有效换件，
-同一整机每个自然月计一次。故障明细保留申报单号、故障日期和原始换件时间。
+MFR 看板通过 `/api/mfr/dashboard` 提供。故障日期使用 SCS 换件记录的创建时间，只统计换件类型为“换下”、
+未撤销且网关 `is_5000_company` 标记为真的记录，每条记录计一次；同一整机重复换下也会逐条统计。
+5000 公司标记按 `part_sn` 是否有 KK 出货记录回填。MFR 不读取或关联 DOA 数据；换件记录没有机型字段，
+因此看板不提供机型筛选。故障明细保留机器 SN（`part_sn`）、服务单号、换件记录 ID 和换件信息。
 分母是出货台数，来自产线故障数据库 `sales_order_deliveries_kk_sap`（KK 销售订单交付明细），
 按 `WADAT` 发货日期进入统计区间，数量汇总 `LFIMG`。SAP 会把交付项的整批数量重复写在每一行 SN 上，
 因此 `LFIMG` 必须按交付批次 `VBELN_L + VBELN + POSNR + LFIMG` 归并后再求和（按行相加会放大两个数量级），
@@ -290,7 +293,7 @@ MFR 看板通过 `/api/mfr/dashboard` 提供。故障日期取自与换件关联
 
 - `ProtectedLayout` 必须等待 `isAuthLoaded=true` 后再判断登录状态，避免刷新后误跳登录页。
 - Tailwind v4 使用 CSS-first 配置，入口在 `frontend/src/index.css`。
-- MongoDB 默认地址为 `10.17.154.252:27019`，本地或生产环境请以 `.env` 为准。
+- MongoDB 使用 `rs0` 副本集。本地后端从 `backend/.env` 读取连接信息，Docker 从 `docker/.env.mongo` 读取。
 - 用户权限由管理员在系统配置中维护，可控制账号状态和可访问看板。
 
 ## 部署提示

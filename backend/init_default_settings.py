@@ -2,19 +2,17 @@
 """
 初始化默认配置数据到 MongoDB
 
-保持独立无依赖（直接使用 pymongo，不依赖 FastAPI/Motor 项目包）。
+读取后端环境变量与 .env，使用 pymongo 写入。
 
 用法: python init_default_settings.py
 """
 
-import os
 from datetime import datetime, timezone
 
 from pymongo import MongoClient
 
-# MongoDB 连接配置（可通过环境变量覆盖）
-MONGODB_URL = os.environ.get("MONGODB_URL", "mongodb://10.17.154.252:27019")
-DB_NAME = os.environ.get("MONGODB_DB_NAME", "quality_monitoring")
+from app.core.config import get_settings
+
 CONNECT_TIMEOUT_MS = 5000  # 5 秒超时
 
 
@@ -23,16 +21,17 @@ def utcnow():
 
 
 def main():
-    print(f"正在连接 MongoDB: {MONGODB_URL}...")
+    settings = get_settings()
+    if not settings.MONGODB_URL.strip():
+        raise SystemExit("必须配置 MONGODB_URL")
+    print(f"正在连接 MongoDB 数据库 {settings.MONGODB_DB_NAME}...")
     try:
-        client = MongoClient(MONGODB_URL, serverSelectionTimeoutMS=CONNECT_TIMEOUT_MS)
+        client = MongoClient(settings.MONGODB_URL, serverSelectionTimeoutMS=CONNECT_TIMEOUT_MS)
         client.admin.command("ping")
     except Exception as e:
-        print(f"✗ MongoDB 连接失败: {e}")
-        print("请确保后端服务已启动，或通过环境变量指定正确的 MONGODB_URL")
-        return
+        raise SystemExit(f"MongoDB 连接失败 ({type(e).__name__})，请检查 MONGODB_URL") from None
 
-    db = client[DB_NAME]
+    db = client[settings.MONGODB_DB_NAME]
     configs = db["configs"]
     now = utcnow()
 

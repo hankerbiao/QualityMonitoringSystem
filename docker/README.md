@@ -2,7 +2,7 @@
 
 The Compose project runs the React production build behind Nginx and the
 FastAPI application as separate containers. Nginx forwards `/api` and `/health`;
-MongoDB remains the existing external service at port `27019`.
+MongoDB runs on an external `rs0` replica set on port `27017`.
 
 ## First deployment
 
@@ -11,6 +11,11 @@ Run all commands from the repository root:
 ```bash
 cp docker/.env.example docker/.env
 ```
+
+Create `docker/.env.mongo` with permissions `600`. Set `MONGODB_URL` using the
+replica set URI in `backend/.env.example`, with the actual password, and set
+`MONGODB_DB_NAME=quali-board`. Both the backend and the initialization command
+read this file through the Compose service configuration.
 
 Edit `docker/.env` and set strong values for `JWT_SECRET`,
 `ALERT_TOKEN_SECRET`, `DEFAULT_ADMIN_PASSWORD`, and `DEFAULT_ADMIN_USERNAME`. Set

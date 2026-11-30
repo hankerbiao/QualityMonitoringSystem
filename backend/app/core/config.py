@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     DEBUG: bool = True
 
     # MongoDB 配置
-    MONGODB_URL: str = "mongodb://10.17.154.252:27019"
-    MONGODB_DB_NAME: str = "quality_monitoring"
+    MONGODB_URL: str = ""
+    MONGODB_DB_NAME: str = "quali-board"
     # Read-only data gateway for SAP/HANA-backed dashboard data. It is the
     # authoritative source for all migrated quality dashboard data.
     DATA_GATEWAY_URL: str = ""

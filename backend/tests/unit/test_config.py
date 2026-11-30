@@ -61,9 +61,9 @@ def test_settings_reject_missing_data_gateway_url():
 
 
 def test_settings_ignores_hana_sync_variables():
-    settings = Settings(HANA_ADDRESS="hana.internal", HANA_USER="sync_user")
+    settings = Settings(_env_file=None, HANA_ADDRESS="hana.internal", HANA_USER="sync_user")
 
-    assert settings.MONGODB_DB_NAME == "quality_monitoring"
+    assert settings.MONGODB_DB_NAME == "quali-board"
 
 
 def test_data_gateway_timeout_default_allows_slow_production_queries():

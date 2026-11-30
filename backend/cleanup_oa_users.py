@@ -6,22 +6,23 @@ It removes legacy users without a local password hash and revokes all sessions. 
 business collections are untouched.
 """
 
-import os
-
 from pymongo import MongoClient
+
+from app.core.config import get_settings
 
 
 def main() -> None:
-    mongo_url = os.environ.get("MONGODB_URL", "mongodb://10.17.154.252:27019")
-    db_name = os.environ.get("MONGODB_DB_NAME", "quality_monitoring")
-    admin_username = os.environ.get("DEFAULT_ADMIN_USERNAME", "").strip()
+    settings = get_settings()
+    if not settings.MONGODB_URL.strip():
+        raise SystemExit("MONGODB_URL must be set before cleanup")
+    admin_username = settings.DEFAULT_ADMIN_USERNAME.strip()
     if not admin_username:
         raise SystemExit("DEFAULT_ADMIN_USERNAME must be set before cleanup")
 
-    client = MongoClient(mongo_url, serverSelectionTimeoutMS=5000)
+    client = MongoClient(settings.MONGODB_URL, serverSelectionTimeoutMS=5000)
     try:
         client.admin.command("ping")
-        db = client[db_name]
+        db = client[settings.MONGODB_DB_NAME]
         legacy_filter = {
             "$and": [
                 {"username": {"$ne": admin_username}},
