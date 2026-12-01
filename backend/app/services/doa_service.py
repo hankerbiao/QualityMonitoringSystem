@@ -13,6 +13,9 @@ from urllib.parse import urlencode
 from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo
 
+from motor.motor_asyncio import AsyncIOMotorClient
+
+from app.core.config import get_settings
 from app.core.logger import log_info
 from app.schemas.doa import (
     DoaDashboardResponse,
@@ -145,6 +148,46 @@ def _customer_names_by_order(repairs: list[dict[str, Any]]) -> dict[str, str]:
             order = _sales_order_key(repair["sales_order"])
             names_by_order.setdefault(order, set()).add(repair["customer"])
     return {order: names.pop() for order, names in names_by_order.items() if len(names) == 1}
+
+
+async def _add_local_kk_customer_names(
+    batches: list[dict[str, Any]], repair_orders: set[str], end: str
+) -> dict[str, frozenset[str]]:
+    uri = get_settings().DOA_LOCAL_KK_MONGODB_URL
+    unnamed = [batch for batch in batches if not batch.get("NAME_ZU")]
+    orders = repair_orders | {batch["salesOrder"] for batch in unnamed}
+    if not uri or not orders:
+        return {}
+    names_by_order: dict[str, set[str]] = {}
+    names_by_batch: dict[tuple, set[str]] = {}
+    client = AsyncIOMotorClient(uri, serverSelectionTimeoutMS=5000)
+    try:
+        collection = client.get_default_database()["sales_order_deliveries_kk_sap"]
+        cursor = collection.aggregate([
+            {"$match": {"VBELN": {"$in": sorted(orders)}, "NAME_ZU": {"$type": "string"},
+                        "WADAT": {"$gt": "00000000"}}},
+            {"$group": {"_id": {"order": "$VBELN", "delivery": "$VBELN_L", "item": "$POSNR",
+                                "quantity": "$LFIMG", "day": {"$lte": ["$WADAT", end.replace("-", "")]}},
+                        "names": {"$addToSet": {"$trim": {"input": "$NAME_ZU"}}}}},
+        ], maxTimeMS=15000)
+        async for row in cursor:
+            key = row["_id"]
+            order = key["order"]
+            names = set(row["names"]) - {""}
+            if order in repair_orders:
+                names_by_order.setdefault(order, set()).update(names)
+            quantity = _repair_quantity(key.get("quantity"))
+            if key["day"] and quantity is not None and names:
+                batch_key = (order, key.get("delivery"), key.get("item"), quantity)
+                names_by_batch.setdefault(batch_key, set()).update(names)
+    finally:
+        client.close()
+    for batch in unnamed:
+        key = (batch["salesOrder"], batch.get("deliveryNumber"), batch.get("deliveryItem"), batch["quantity"])
+        names = names_by_batch.get(key, set())
+        if len(names) == 1:
+            batch["NAME_ZU"] = next(iter(names))
+    return {order: frozenset(names) for order, names in names_by_order.items()}
 
 
 def _repair_date_in_range(day: str, start: str, end: str) -> bool:
@@ -408,6 +451,15 @@ async def _load_doa_snapshot(
     order_customers.update(shipment_customers)
     customer_ids = {order: ids for order, (ids, _) in order_customers.items()}
     delivery_candidates = {order: names for order, (_, names) in order_customers.items()}
+    if get_settings().DOA_LOCAL_KK_MONGODB_URL:
+        repair_orders = {
+            _sales_order_key(row["sales_order"])
+            for row in eligible
+            if _repair_date_in_range(row["declaration_date"], start, end)
+        }
+        shipment_end = end or datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        for order, names in (await _add_local_kk_customer_names(batches, repair_orders, shipment_end)).items():
+            delivery_candidates[order] = delivery_candidates.get(order, frozenset()) | names
     sources_done = perf_counter()
     change_count = len(changes)
     service_orders = {row["service_order"] for row in eligible}

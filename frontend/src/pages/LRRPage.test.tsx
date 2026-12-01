@@ -27,6 +27,19 @@ vi.mock('recharts', () => ({
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+it('shows loading feedback in an open filter until options arrive', async () => {
+  let resolveOptions!: (options: Awaited<ReturnType<typeof lrrApi.getOptions>>) => void;
+  vi.mocked(lrrApi.getOptions).mockReturnValueOnce(new Promise(resolve => { resolveOptions = resolve; }));
+  render(<MemoryRouter><LRRPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: '全部机型' }));
+  expect(screen.getByText('正在加载筛选选项…')).toBeTruthy();
+  expect(screen.queryByText('暂无可选项')).toBeNull();
+
+  resolveOptions({ materialNumbers: [], productModels: ['M1'], bases: [], customerIds: [] });
+  expect(await screen.findByRole('option', { name: 'M1' })).toBeTruthy();
+  expect(screen.queryByText('正在加载筛选选项…')).toBeNull();
+});
+
 it('shows an empty overview before the first query without loading dashboard data', async () => {
   vi.mocked(lrrApi.getOptions).mockResolvedValue({ materialNumbers: [], productModels: [], bases: [], customerIds: [] });
   render(<MemoryRouter><LRRPage /></MemoryRouter>);

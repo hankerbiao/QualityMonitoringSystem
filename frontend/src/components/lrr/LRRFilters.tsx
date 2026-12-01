@@ -1,6 +1,6 @@
 import { AdvancedFilters, EMPTY_ADVANCED_FILTERS, advancedQuery } from '../shared/AdvancedFilters';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { Check, ChevronDown, LoaderCircle, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { lrrApi } from '../../api/lrrApi';
 import { ApiRequestError } from '../../api/authApi';
 import { DateRangePicker } from '../shared/DateRangePicker';
@@ -23,9 +23,12 @@ interface SearchableSelectProps {
   allLabel: string;
   onChange: (value: string | string[] | null) => void;
   multiple?: boolean;
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }
 
-function SearchableSelect({ value, options, allLabel, onChange, multiple = false, customerIds = false }: SearchableSelectProps & { customerIds?: boolean }) {
+function SearchableSelect({ value, options, allLabel, onChange, loading, failed, onRetry, multiple = false, customerIds = false }: SearchableSelectProps & { customerIds?: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -69,6 +72,17 @@ function SearchableSelect({ value, options, allLabel, onChange, multiple = false
       </button>
       {open && (
         <div className="absolute right-0 top-full z-40 mt-1 w-[min(18rem,calc(100vw-2rem))] overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg shadow-slate-900/10">
+          {loading ? (
+            <div role="status" className="flex items-center gap-2 px-3 py-4 text-xs text-slate-600">
+              <LoaderCircle aria-hidden="true" className="size-4 text-cyan-700 motion-safe:animate-spin" />
+              正在加载筛选选项…
+            </div>
+          ) : failed ? (
+            <div className="flex items-center justify-between gap-2 px-3 py-4 text-xs text-red-700">
+              <span>筛选选项加载失败</span>
+              <button type="button" onClick={onRetry} className="font-medium underline">重试</button>
+            </div>
+          ) : <>
           <div className="border-b border-slate-100 p-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
@@ -118,8 +132,9 @@ function SearchableSelect({ value, options, allLabel, onChange, multiple = false
                 {multiple && <span className={`flex size-3.5 shrink-0 items-center justify-center rounded-sm border ${selectedValues.includes(option) ? 'border-cyan-600 bg-cyan-600 text-white' : 'border-slate-300'}`}>{selectedValues.includes(option) && <Check className="size-3" />}</span>}
                 <span className="block truncate">{customerIds ? customerIdLabel(option) : option}</span>
               </button>
-            )) : <p className="px-3 py-3 text-xs text-slate-400">无匹配选项</p>}
+            )) : <p className="px-3 py-3 text-xs text-slate-400">{normalizedQuery ? '无匹配选项' : '暂无可选项'}</p>}
           </div>
+          </>}
         </div>
       )}
     </div>
@@ -128,21 +143,26 @@ function SearchableSelect({ value, options, allLabel, onChange, multiple = false
 
 export default function LRRFilters({ filters, onSearch, onReset }: Props) {
   const [options, setOptions] = useState<LRROptions>({ materialNumbers: [], productModels: [], bases: [], customerIds: [] });
+  const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState<ApiRequestError | null>(null);
   const [draft, setDraft] = useState<LRRFilters>(filters);
   const [advanced, setAdvanced] = useState(EMPTY_ADVANCED_FILTERS);
 
   const loadOptions = useCallback(async () => {
+    setOptionsLoading(true);
     setOptionsError(null);
     try {
       setOptions(await lrrApi.getOptions());
     } catch (error) {
       setOptionsError(error instanceof ApiRequestError ? error : new ApiRequestError('筛选选项加载失败，请重试', { code: 'OPTIONS_LOAD_FAILED', retryable: true }));
+    } finally {
+      setOptionsLoading(false);
     }
   }, []);
 
   useEffect(() => { void loadOptions(); }, [loadOptions]);
 
+  const optionStatus = { loading: optionsLoading, failed: Boolean(optionsError), onRetry: loadOptions };
   const normalizedValue = (value: LRRFilters[typeof FILTER_FIELDS[number]]) => Array.isArray(value) ? value.join('\u0000') : value || '';
   const advancedFilters = advancedQuery(advanced);
   const hasAdvancedFilters = Object.keys(advancedFilters).length > 0;
@@ -229,7 +249,7 @@ export default function LRRFilters({ filters, onSearch, onReset }: Props) {
           </div>
         </div>
 
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:col-span-6 xl:grid-cols-4"><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">机型</span><SearchableSelect value={draft.productModels} options={options.productModels} allLabel="全部机型" multiple onChange={(value) => setFilter('productModels', (value as string[] | null) ?? undefined)} /></div><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">基地</span><SearchableSelect value={draft.bases} options={options.bases} allLabel="全部基地" multiple onChange={(value) => setFilter('bases', (value as string[] | null) ?? undefined)} /></div><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">客户 ID</span><SearchableSelect value={draft.customerIds} options={options.customerIds} allLabel="全部客户" multiple customerIds onChange={(value) => setFilter('customerIds', (value as string[] | null) ?? undefined)} /></div><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">订单类型</span><SearchableSelect value={draft.orderTypes} options={options.orderTypes || []} allLabel="全部订单类型" multiple onChange={(value) => setFilter('orderTypes', (value as string[] | null) ?? undefined)} /></div></div>
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:col-span-6 xl:grid-cols-4"><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">机型</span><SearchableSelect {...optionStatus} value={draft.productModels} options={options.productModels} allLabel="全部机型" multiple onChange={(value) => setFilter('productModels', (value as string[] | null) ?? undefined)} /></div><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">基地</span><SearchableSelect {...optionStatus} value={draft.bases} options={options.bases} allLabel="全部基地" multiple onChange={(value) => setFilter('bases', (value as string[] | null) ?? undefined)} /></div><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">客户 ID</span><SearchableSelect {...optionStatus} value={draft.customerIds} options={options.customerIds} allLabel="全部客户" multiple customerIds onChange={(value) => setFilter('customerIds', (value as string[] | null) ?? undefined)} /></div><div className="flex min-w-0 flex-col gap-2"><span className="text-xs font-semibold text-slate-600">订单类型</span><SearchableSelect {...optionStatus} value={draft.orderTypes} options={options.orderTypes || []} allLabel="全部订单类型" multiple onChange={(value) => setFilter('orderTypes', (value as string[] | null) ?? undefined)} /></div></div>
         <div className="xl:col-span-12"><AdvancedFilters value={advanced} onChange={setAdvanced} /></div>
       </form>
       {scopeFilterWarning && <div role="alert" className="border-t border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800 sm:px-5 lg:px-6">{scopeFilterWarning}</div>}
