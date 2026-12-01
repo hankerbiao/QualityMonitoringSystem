@@ -7,6 +7,26 @@ import { MultiSelect } from './MultiSelect';
 afterEach(cleanup);
 
 describe('MultiSelect', () => {
+  it('finds a customer by display name and selects the original value', () => {
+    function Example() {
+      const [value, setValue] = useState<string[]>([]);
+      return (
+        <>
+          <MultiSelect label="客户" options={['42', '99']} optionLabels={{ '42': '终端甲（42）', '99': '客户编号 99' }} value={value} onChange={setValue} />
+          <output>{value.join(',')}</output>
+        </>
+      );
+    }
+
+    render(<Example />);
+    const trigger = screen.getByRole('button', { name: '客户（多选）' });
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索客户' }), { target: { value: '终端甲' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '终端甲（42）' }));
+    expect(screen.getByRole('status').textContent).toBe('42');
+    expect(trigger.textContent).toContain('终端甲（42）');
+  });
+
   it('keeps option order and scroll position while selecting and deselecting', () => {
     const options = Array.from({ length: 40 }, (_, index) => `机型 ${index + 1}`);
     function Example() {

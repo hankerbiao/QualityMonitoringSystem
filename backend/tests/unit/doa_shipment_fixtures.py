@@ -8,21 +8,32 @@ from app.services import doa_service
 @pytest.fixture(autouse=True)
 def mock_kk_batches(monkeypatch):
     async def shipments(*, date_from, date_to):
-        orders = await doa_service._doa_gateway_orders()
+        orders = await doa_service.data_gateway.all_orders()
         return [
             {
-                "salesOrder": row["sales_order"],
-                "customerId": row["customer_id"],
-                "shipmentDate": raw["shipmentDate"],
-                "quantity": raw["shipmentQuantity"],
+                "salesOrder": row["salesOrder"],
+                "customerId": row.get("customerId", ""),
+                "shipmentDate": row["shipmentDate"],
+                "quantity": row["shipmentQuantity"],
                 "deliveryNumber": f"delivery-{index}",
                 "deliveryItem": "10",
-                "model": row["model"],
+                "model": row.get("productionModel", ""),
             }
             for index, row in enumerate(orders)
-            if (raw := row["raw"]).get("shipmentDate")
-            and date_from <= raw["shipmentDate"] <= date_to
-            and raw.get("shipmentQuantity", 0) > 0
+            if row.get("shipmentDate")
+            and date_from <= row["shipmentDate"] <= date_to
+            and row.get("shipmentQuantity", 0) > 0
         ]
 
     monkeypatch.setattr(doa_service.data_gateway, "kk_shipment_batches", shipments)
+
+    async def delivery_rows(_method, _path, *, filters, **kwargs):
+        return [
+            {"VBELN": row["salesOrder"], "KUNNR": row.get("customerId", ""), "WADAT": row["shipmentDate"]}
+            for row in await doa_service.data_gateway.all_orders()
+            if row["salesOrder"] == filters["salesOrder"]
+            and row.get("shipmentDate")
+            and row.get("shipmentQuantity", 0) > 0
+        ]
+
+    monkeypatch.setattr(doa_service.data_gateway, "all_pages", delivery_rows)

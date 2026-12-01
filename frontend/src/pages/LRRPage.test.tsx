@@ -39,11 +39,12 @@ it('sorts the filtered material results across pages and preserves draft filters
   vi.mocked(lrrApi.getOptions).mockResolvedValue({ materialNumbers: [], productModels: [], bases: [], customerIds: [] });
   vi.mocked(lrrApi.getLRRData).mockImplementation(async (page = 1, limit = 50) => ({
     items: [], total: 51, page, limit, has_more: page === 1,
-    summary: { materialCount: 51, issuedQuantity: 0, totalFaults: 0, overallLrr: 0 },
+    summary: { materialCount: 51, machineQuantity: 128, issuedQuantity: 0, totalFaults: 0, overallLrr: 0 },
   }));
   render(<MemoryRouter><LRRPage /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: '本月' }));
   const table = within(await screen.findByRole('region', { name: '物料 PN 明细表' }));
+  expect(screen.getByText('128')).toBeTruthy();
   const originalFilters = vi.mocked(lrrApi.getLRRData).mock.calls[0][2];
   fireEvent.click(screen.getByRole('button', { name: '下一页' }));
   await waitFor(() => expect(screen.getByText(/第 2 \/ 2 页/)).toBeTruthy());

@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronDown, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { dateRangePresets, type DateRange } from '../../utils/dateRange';
 import { MonthQuickPicker } from './MonthQuickPicker';
@@ -41,6 +41,7 @@ const accents: Record<DateRangeAccent, {
 
 interface DateRangePickerProps extends DateRange {
   label: string;
+  labelHelp?: ReactNode;
   disabled?: boolean;
   allowOpenEnded?: boolean;
   accent?: DateRangeAccent;
@@ -48,7 +49,7 @@ interface DateRangePickerProps extends DateRange {
   onChange: (from: string, to: string) => void;
 }
 
-export function DateRangePicker({ label, from, to, disabled = false, allowOpenEnded = false, accent = 'teal', floating = false, onChange }: DateRangePickerProps) {
+export function DateRangePicker({ label, labelHelp, from, to, disabled = false, allowOpenEnded = false, accent = 'teal', floating = false, onChange }: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange>({ from, to });
   const root = useRef<HTMLDivElement>(null);
@@ -97,7 +98,10 @@ export function DateRangePicker({ label, from, to, disabled = false, allowOpenEn
 
   return (
     <div ref={root} className={`relative flex min-w-0 basis-full flex-col gap-1 sm:flex-[1.3] ${floating ? '' : 'sm:min-w-64'}`}>
-      <span id={`${id}-label`} className="text-[11px] font-medium text-slate-600">{label}</span>
+      <div className="flex items-center gap-1">
+        {labelHelp}
+        <span id={`${id}-label`} className="text-[11px] font-medium text-slate-600">{label}</span>
+      </div>
       <button ref={trigger} type="button" disabled={disabled} aria-labelledby={`${id}-label`} aria-haspopup="dialog"
         aria-expanded={open && !disabled} aria-controls={open && !disabled ? `${id}-dialog` : undefined}
         title={`${displayFrom} 至 ${displayTo}`} onClick={() => { setDraft({ from, to }); setOpen(value => !value); }}

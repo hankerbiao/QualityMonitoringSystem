@@ -150,6 +150,34 @@ async def test_lrr_uses_planned_range_for_fault_lookup_without_ng_range(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_lrr_summary_sums_planned_quantity_once_per_matching_order(monkeypatch):
+    async def load_bom(**_kwargs):
+        return [
+            {
+                "AUFNR_1": order,
+                "MATNR": material,
+                "GSTRS": "2026-01-15",
+                "MAKTX": material,
+                "MENGE_A": issued,
+                "_planned_quantity": planned,
+            }
+            for order, material, issued, planned in [
+                ("1", "PN-1", 10, 12),
+                ("000000000001", "PN-2", 10, 12),
+                ("2", "PN-1", 10, 8),
+                ("3", "PN-3", 0, 99),
+            ]
+        ]
+
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
+    query = LRRListQuery(page=1, limit=1)
+    response = lrr_api._paginate_response(await lrr_api._load(query), query)
+
+    assert len(response.items) == 1
+    assert response.summary.machineQuantity == 20
+
+
+@pytest.mark.asyncio
 async def test_lrr_load_requests_rty_order_metadata_filter(monkeypatch):
     captured: dict[str, object] = {}
 

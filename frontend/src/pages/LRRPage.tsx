@@ -788,9 +788,10 @@ export default function LRRPage() {
 
         {showDashboard && (
           <>
-            <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm lg:grid-cols-4 lg:divide-y-0">
+            <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 rounded-md border border-slate-200 bg-white shadow-sm lg:grid-cols-5 lg:divide-y-0">
               {([
                 ['月度 PN', '查询范围内的月份 × 物料 PN 行数', loading && !summary ? null : summary?.materialCount ?? 0, false],
+                ['机器数量', '汇总结果中关联的生产订单计划数量，每个生产订单只计一次', summary?.machineQuantity ?? null, false],
                 ['使用总数', '订单 BOM 中的物料发料数量', loading && !summary ? null : summary?.issuedQuantity ?? 0, false],
                 ['故障总数', '按生产订单和物料 PN 匹配的故障记录数', loading && !summary ? null : summary?.totalFaults ?? null, false],
                 ['综合 LRR', '故障总数 ÷ 使用总数', loading && !summary ? null : summary?.overallLrr ?? null, true],

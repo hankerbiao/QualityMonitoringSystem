@@ -31,6 +31,7 @@ export interface LRRData {
 
 export interface LRRSummary {
   materialCount: number;
+  machineQuantity?: number | null;
   issuedQuantity: number;
   totalFaults: number | null;
   overallLrr: number | null;

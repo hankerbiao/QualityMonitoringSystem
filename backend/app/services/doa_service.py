@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo
 
 from app.core.logger import log_info
@@ -29,8 +30,11 @@ from app.services.scs_gateway import doa_declaration_date, scs_gateway
 
 DOA_CACHE_TTL_SECONDS = 60.0
 DOA_DASHBOARD_CACHE_TTL_SECONDS = 2 * 60 * 60.0
-_DOA_ORDERS_CACHE = AsyncTTLCache()
 _DOA_SHIPMENTS_CACHE = AsyncTTLCache(max_entries=32)
+_DOA_ORDER_CUSTOMERS_CACHE = AsyncTTLCache(max_entries=4096, copy_values=False)
+_DOA_CUSTOMER_LOOKUP_LIMITS: WeakValueDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    WeakValueDictionary()
+)
 _DOA_SCS_CACHE = AsyncTTLCache(max_entries=32)
 _DOA_SNAPSHOT_CACHE = AsyncTTLCache(max_entries=128)
 _DOA_RAW_CACHE = AsyncTTLCache()
@@ -79,50 +83,6 @@ def _replacement_defect_count(repair: dict[str, Any]) -> float:
     return repair["counted_repair_count"] if repair["has_change"] else 0.0
 
 
-def _gateway_order(item: dict[str, Any]) -> dict[str, Any]:
-    raw = item.get("raw") if isinstance(item.get("raw"), dict) else item
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
-    return {
-        "sales_order": str(data.get("VBELN") or item.get("salesOrder") or "").strip(),
-        "customer": str(data.get("NAME1_ZU") or item.get("finalUser") or "").strip(),
-        "customer_id": str(data.get("KID") or item.get("customerId") or "").strip(),
-        "model": str(data.get("MAKTX_TH") or item.get("productionModel") or "").strip(),
-        "raw": item,
-    }
-
-
-def _sales_order_scopes(orders: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for order in orders:
-        grouped.setdefault(_sales_order_key(order["sales_order"]), []).append(order)
-
-    scopes: dict[str, dict[str, Any]] = {}
-    for key, rows in grouped.items():
-        customers = {row["customer"] for row in rows if row["customer"]}
-        customer_ids = {row["customer_id"] for row in rows if row["customer_id"]}
-        models = {row["model"] for row in rows if row["model"]}
-        scopes[key] = {
-            "sales_order": rows[0]["sales_order"],
-            "customer": customers.pop() if len(customers) == 1 else "",
-            "customer_id": customer_ids.pop() if len(customer_ids) == 1 else "",
-            "model": models.pop() if len(models) == 1 else "",
-        }
-    return scopes
-
-
-async def _gateway_orders_for_doa() -> list[dict[str, Any]]:
-    items = await data_gateway.all_orders()
-    return [_gateway_order(item) for item in items]
-
-
-async def _doa_gateway_orders() -> list[dict[str, Any]]:
-    return await _DOA_ORDERS_CACHE.get_or_set(
-        "orders",
-        _gateway_orders_for_doa,
-        ttl_seconds=DOA_CACHE_TTL_SECONDS,
-    )
-
-
 def _accepted_bounds(filters: DoaFilters) -> tuple[str, str]:
     starts = [value for value in (filters.dateFrom, filters.acceptedDateFrom) if value]
     ends = [value for value in (filters.dateTo, filters.acceptedDateTo) if value]
@@ -142,25 +102,32 @@ async def _shipment_batches(filters: DoaFilters) -> list[dict[str, Any]]:
 
 
 def _actual_shipments(
-    batches: list[dict[str, Any]], orders: list[dict[str, Any]]
+    batches: list[dict[str, Any]],
+    customer_names: dict[str, str],
+    order_customers: dict[str, frozenset[str]],
+    sales_names: dict[str, str],
+    delivery_names: dict[str, str],
 ) -> list[dict[str, Any]]:
-    sales = _sales_order_scopes(orders)
-    names_by_id: dict[str, set[str]] = {}
-    for order in orders:
-        if order["customer_id"] and order["customer"]:
-            names_by_id.setdefault(_sales_order_key(order["customer_id"]), set()).add(
-                order["customer"]
-            )
     rows = []
     for batch in batches:
-        scope = sales.get(_sales_order_key(batch["salesOrder"]), {})
-        customer_id = str(batch.get("customerId") or "").strip()
-        names = names_by_id.get(_sales_order_key(customer_id), set())
-        customer = next(iter(names)) if len(names) == 1 else scope.get("customer", "")
+        order = _sales_order_key(batch["salesOrder"])
+        customer_id = _sales_order_key(batch.get("customerId"))
+        candidates = order_customers.get(order, frozenset())
+        if not customer_id and len(candidates) == 1:
+            customer_id = next(iter(candidates))
+        original_id = str(batch.get("customerId") or "").strip() or customer_id
+        customer = (
+            str(batch.get("NAME_ZU") or "").strip()
+            or delivery_names.get(order)
+            or customer_names.get(order)
+            or sales_names.get(order)
+            or original_id
+            or "未匹配客户"
+        )
         rows.append(
             {
                 "sales_order": batch["salesOrder"],
-                "customer": customer or customer_id,
+                "customer": customer,
                 "customer_id": customer_id,
                 "model": str(batch.get("model") or "").strip() or "未匹配机型",
                 "shipped_date": batch["shipmentDate"],
@@ -169,6 +136,61 @@ def _actual_shipments(
             }
         )
     return rows
+
+
+def _customer_names_by_order(repairs: list[dict[str, Any]]) -> dict[str, str]:
+    names_by_order: dict[str, set[str]] = {}
+    for repair in repairs:
+        if repair.get("customer"):
+            order = _sales_order_key(repair["sales_order"])
+            names_by_order.setdefault(order, set()).add(repair["customer"])
+    return {order: names.pop() for order, names in names_by_order.items() if len(names) == 1}
+
+
+def _repair_date_in_range(day: str, start: str, end: str) -> bool:
+    # Undated repairs are included in the date exception details.
+    return not day or ((not start or day >= start) and (not end or day <= end))
+
+
+async def _repair_order_customers(
+    sales_orders: set[str],
+) -> dict[str, tuple[frozenset[str], frozenset[str]]]:
+    sorted_orders = sorted(sales_orders)
+    loop = asyncio.get_running_loop()
+    concurrency = _DOA_CUSTOMER_LOOKUP_LIMITS.get(loop)
+    if concurrency is None:
+        concurrency = _DOA_CUSTOMER_LOOKUP_LIMITS[loop] = asyncio.Semaphore(6)
+
+    async def lookup(order: str) -> tuple[frozenset[str], frozenset[str]]:
+        async def load() -> tuple[frozenset[str], frozenset[str]]:
+            async with concurrency:
+                rows = await data_gateway.all_pages(
+                    "GET",
+                    "/api/kk-sales-order-deliveries",
+                    filters={"salesOrder": order},
+                    page_concurrency=1,
+                )
+            matching = [
+                row for row in rows if _sales_order_key(row.get("VBELN")) == order and row.get("WADAT")
+            ]
+            return (
+                frozenset(filter(None, (_sales_order_key(row.get("KUNNR")) for row in matching))),
+                frozenset(filter(None, (str(row.get("NAME_ZU") or "").strip() for row in matching))),
+            )
+
+        return await _DOA_ORDER_CUSTOMERS_CACHE.get_or_set(
+            order,
+            load,
+            ttl_seconds=DOA_CACHE_TTL_SECONDS,
+        )
+
+    return dict(
+        zip(
+            sorted_orders,
+            await asyncio.gather(*(lookup(order) for order in sorted_orders)),
+            strict=True,
+        )
+    )
 
 
 def _selected_orders(orders: list[dict[str, Any]], filters: DoaFilters) -> list[dict[str, Any]]:
@@ -212,19 +234,36 @@ async def _doa_eligible_rows() -> list[dict[str, Any]]:
     return await _DOA_SCS_CACHE.get_or_set("repairs", load, ttl_seconds=DOA_CACHE_TTL_SECONDS)
 
 
-def _single_day_service_orders(eligible: list[dict[str, Any]], day: str) -> str | None:
-    # Undated rows also appear in the date exception details, including replacement-only views.
-    orders = {
-        row["service_order"]
-        for row in eligible
-        if row["service_order"] and row["declaration_date"] in {day, ""}
-    }
-    if any("," in order or "，" in order for order in orders):
-        return None
-    service_orders = ",".join(sorted(orders))
-    if len(urlencode({"serviceOrder": service_orders})) > _SCS_SERVICE_ORDER_QUERY_MAX_BYTES:
-        return None
-    return service_orders
+def _service_order_batches(
+    eligible: list[dict[str, Any]], start: str, end: str
+) -> list[str] | None:
+    orders = sorted(
+        {
+            row["service_order"]
+            for row in eligible
+            if row["service_order"] and _repair_date_in_range(row["declaration_date"], start, end)
+        }
+    )
+    batches = []
+    batch = []
+    query_size = len("serviceOrder=")
+    for order in orders:
+        order_size = len(urlencode({"": order})) - 1
+        if (
+            "," in order
+            or "，" in order
+            or order_size + len("serviceOrder=") > _SCS_SERVICE_ORDER_QUERY_MAX_BYTES
+        ):
+            return None
+        if batch and query_size + 3 + order_size > _SCS_SERVICE_ORDER_QUERY_MAX_BYTES:
+            batches.append(",".join(batch))
+            batch = []
+            query_size = len("serviceOrder=")
+        query_size += order_size + (3 if batch else 0)
+        batch.append(order)
+    if batch:
+        batches.append(",".join(batch))
+    return batches
 
 
 async def _doa_changes(service_orders: str | None) -> list[dict[str, Any]]:
@@ -244,24 +283,28 @@ def _build_doa_repairs(
     eligible: list[dict[str, Any]],
     changes: list[dict[str, Any]],
     filters: DoaFilters,
-    shipments: list[dict[str, Any]],
+    order_customers: dict[str, frozenset[str]],
+    customer_names: dict[str, str],
+    sales_names: dict[str, str],
+    delivery_names: dict[str, str],
 ) -> list[dict[str, Any]]:
-    shipment_scopes = _sales_order_scopes(shipments)
     changed = {row["service_order"] for row in changes if _is_valid_hardware_replacement(row)}
-    customers = set(filters.customers or ([filters.customer] if filters.customer else []))
-    customer_ids = {
-        _sales_order_key(value)
-        for value in filters.customerIds or ([filters.customerId] if filters.customerId else [])
-    }
     start, end = _accepted_bounds(filters)
     rows = []
     first_by_device: dict[tuple[str, str, str], dict[str, Any]] = {}
     for item in eligible:
         sales_order_key = _sales_order_key(item["sales_order"])
-        shipment = shipment_scopes.get(sales_order_key, {})
-        customer = shipment.get("customer") or item.get("customer") or "未匹配客户"
+        ids = order_customers.get(sales_order_key, frozenset())
+        customer_id = next(iter(ids)) if len(ids) == 1 else ""
+        customer = (
+            delivery_names.get(sales_order_key)
+            or item.get("customer")
+            or customer_names.get(sales_order_key)
+            or sales_names.get(sales_order_key)
+            or customer_id
+            or "未匹配客户"
+        )
         model = str(item.get("host_model") or "").strip() or "未匹配机型"
-        customer_id = shipment.get("customer_id", "")
         declaration_date = item["declaration_date"]
         quantity = _repair_quantity(item["repair_count"])
         row = {
@@ -297,16 +340,9 @@ def _build_doa_repairs(
             else:
                 row["counted_repair_count"] = 0.0
         # Process all declarations for duplicate detection, then keep rows used by this snapshot.
-        if not declaration_date or (
-            (not start or declaration_date >= start) and (not end or declaration_date <= end)
-        ):
+        if _repair_date_in_range(declaration_date, start, end):
             rows.append(row)
-    return [
-        row
-        for row in rows
-        if (not customers or row["customer"] in customers)
-        and (not customer_ids or _sales_order_key(row["customer_id"]) in customer_ids)
-    ]
+    return rows
 
 
 async def _load_doa_snapshot(
@@ -332,32 +368,97 @@ async def _load_doa_snapshot(
 
     async def load_changes():
         nonlocal change_scope
-        service_orders = None
-        if start and start == end:
-            service_orders = _single_day_service_orders(await eligible_task, start)
-            if service_orders is not None:
-                change_scope = "service_order" if service_orders else "empty"
-        return await timed("scs_change", _doa_changes(service_orders))
+        batches = _service_order_batches(await eligible_task, start, end)
+        if batches is None:
+            return await _doa_changes(None)
+        change_scope = "service_order" if batches else "empty"
+        changes = []
+        for batch in batches:
+            allowed = set(batch.split(","))
+            changes.extend(
+                row for row in await _doa_changes(batch) if row["service_order"] in allowed
+            )
+        return changes
 
-    orders, eligible, changes, batches = await asyncio.gather(
-        timed("orders", _doa_gateway_orders()),
+    shipments_task = asyncio.create_task(timed("shipments", _shipment_batches(filters)))
+
+    async def load_order_customers():
+        repair_orders = {
+            _sales_order_key(row["sales_order"])
+            for row in await eligible_task
+            if _repair_date_in_range(row["declaration_date"], start, end)
+        }
+        return await _repair_order_customers(repair_orders)
+
+    async def load_missing_shipment_customers():
+        missing_orders = {
+            _sales_order_key(batch["salesOrder"])
+            for batch in await shipments_task
+            if not _sales_order_key(batch.get("customerId"))
+        }
+        return await _repair_order_customers(missing_orders)
+
+    eligible, changes, batches, order_customers, shipment_customers = await asyncio.gather(
         eligible_task,
-        load_changes(),
-        timed("shipments", _shipment_batches(filters)),
+        timed("scs_change", load_changes()),
+        shipments_task,
+        timed("order_customers", load_order_customers()),
+        timed("shipment_customers", load_missing_shipment_customers()),
     )
+    order_customers.update(shipment_customers)
+    customer_ids = {order: ids for order, (ids, _) in order_customers.items()}
+    delivery_candidates = {order: names for order, (_, names) in order_customers.items()}
     sources_done = perf_counter()
     change_count = len(changes)
-    orders = [order for order in orders if order["sales_order"]]
     service_orders = {row["service_order"] for row in eligible}
     changes = [change for change in changes if change["service_order"] in service_orders]
-    shipments = _actual_shipments(batches, orders)
-    repairs = _build_doa_repairs(eligible, changes, filters, shipments)
+    customer_names = _customer_names_by_order(eligible)
+    for batch in batches:
+        order = _sales_order_key(batch["salesOrder"])
+        customer_id = _sales_order_key(batch.get("customerId"))
+        if order in customer_ids and customer_id:
+            customer_ids[order] |= {customer_id}
+        name = str(batch.get("NAME_ZU") or "").strip()
+        if name:
+            delivery_candidates[order] = delivery_candidates.get(order, frozenset()) | {name}
+    delivery_names = {
+        order: next(iter(names)) for order, names in delivery_candidates.items() if len(names) == 1
+    }
+    fallback_orders = {
+        _sales_order_key(batch["salesOrder"])
+        for batch in batches
+        if not str(batch.get("NAME_ZU") or "").strip()
+    } | {
+        _sales_order_key(row["sales_order"])
+        for row in eligible
+        if not row.get("customer")
+        and _sales_order_key(row["sales_order"]) not in delivery_names
+        and _repair_date_in_range(row["declaration_date"], start, end)
+    }
+    fallback_orders.difference_update(customer_names)
+    fallback_orders.difference_update(delivery_names)
+    sales_names = {}
+    if fallback_orders:
+        candidates: dict[str, set[str]] = {}
+        for row in await data_gateway.all_orders():
+            raw = row.get("raw") or row
+            data = raw.get("data") or raw
+            order = _sales_order_key(data.get("VBELN") or row.get("salesOrder"))
+            name = str(data.get("NAME1_ZU") or row.get("finalUser") or "").strip()
+            if order in fallback_orders and name:
+                candidates.setdefault(order, set()).add(name)
+        sales_names = {order: names.pop() for order, names in candidates.items() if len(names) == 1}
+    shipments = _actual_shipments(batches, customer_names, customer_ids, sales_names, delivery_names)
+    repairs = _build_doa_repairs(
+        eligible, changes, filters, customer_ids, customer_names, sales_names, delivery_names
+    )
     finished = perf_counter()
     log_info(
-        f"DOA snapshot orders={len(orders)} orders_ms={timings['orders']:.1f} "
+        f"DOA snapshot "
         f"eligible_doa={len(eligible)} scs_doa_ms={timings['scs_doa']:.1f} "
         f"changes={change_count} change_scope={change_scope} scs_change_ms={timings['scs_change']:.1f} "
         f"shipments={len(batches)} shipments_ms={timings['shipments']:.1f} "
+        f"order_customers_ms={timings['order_customers']:.1f} "
         f"repairs={len(repairs)} build_ms={(finished - sources_done) * 1000:.1f} "
         f"elapsed_ms={(finished - started) * 1000:.1f}"
     )
@@ -382,13 +483,9 @@ async def _doa_snapshot_with_expiry(filters: DoaFilters):
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=DOA_DASHBOARD_CACHE_TTL_SECONDS)
         return snapshot, expires_at
 
-    # Model selections and chart granularity are applied after the snapshot loads.
+    # Customer, model and granularity filters are applied to the date snapshot.
     return await _DOA_SNAPSHOT_CACHE.get_or_set(
-        (
-            _accepted_bounds(filters),
-            frozenset(filters.customers or ([filters.customer] if filters.customer else [])),
-            frozenset(filters.customerIds or ([filters.customerId] if filters.customerId else [])),
-        ),
+        _accepted_bounds(filters),
         load,
         ttl_seconds=DOA_DASHBOARD_CACHE_TTL_SECONDS,
     )
@@ -403,6 +500,17 @@ def _filter_dated_repairs(
     rows: list[dict[str, Any]], filters: DoaFilters, *, unmatched: bool = False
 ) -> list[dict[str, Any]]:
     start, end = _accepted_bounds(filters)
+    customers = set(filters.customers or ([filters.customer] if filters.customer else []))
+    customer_ids = {
+        _sales_order_key(value)
+        for value in filters.customerIds or ([filters.customerId] if filters.customerId else [])
+    }
+    rows = [
+        row
+        for row in rows
+        if (not customers or row["customer"] in customers)
+        and (not customer_ids or row["customer_id"] in customer_ids)
+    ]
     models = set(filters.models or ([filters.model] if filters.model else []))
     if models:
         rows = [row for row in rows if row["model"] in models]
@@ -522,6 +630,9 @@ async def _build_doa_dashboard(filters: DoaFilters) -> DoaDashboardResponse:
         trend=trend,
         byCustomer=dimensions("customer"),
         byModel=dimensions("model"),
+        customerOptions=sorted(
+            {row["customer"] for row in orders + all_repairs if row["customer"]}
+        ),
         modelOptions=sorted({row["model"] or "未填写" for row in model_sources}),
     )
 
@@ -625,11 +736,11 @@ async def get_doa_orders(filters: DoaFilters, page: int, limit: int) -> dict[str
 
 
 async def get_doa_options() -> dict[str, list[str]]:
-    normalized = await _doa_gateway_orders()
+    normalized = await _doa_eligible_rows()
     return {
         "customers": sorted({row["customer"] for row in normalized if row["customer"]}),
-        "customerIds": sorted({row["customer_id"] for row in normalized if row["customer_id"]}),
-        "models": sorted({row["model"] for row in normalized if row["model"]}),
+        "customerIds": [],
+        "models": sorted({row["host_model"] for row in normalized if row.get("host_model")}),
     }
 
 

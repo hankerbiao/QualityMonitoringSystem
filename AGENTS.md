@@ -37,13 +37,14 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 4001
 - **Monorepo** 前端 + 后端独立运行
 - **API 代理**: 前端 Vite proxy `/api/*` → `http://localhost:4001`
 - **Path alias**: `@/*` → `frontend/` 根目录
-- **MongoDB**: 端口 **27019**
+- **MongoDB**: 副本集 `rs0`，端口 `27017`
 
 ## Database
 
 **MongoDB 连接**:
-- Host: `10.17.154.252:27019`
-- Database: `quality_monitoring`
+- Hosts: `10.17.159.232:27017`、`10.17.159.228:27017`、`10.17.158.254:27017`
+- Database: `quali-board`
+- 配置文件：`backend/.env`（本地后端）、`docker/.env.mongo`（Docker）
 
 **集合信息**:
 

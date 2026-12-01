@@ -17,6 +17,7 @@ class LRRData(BaseModel):
 
 class LRRSummary(BaseModel):
     materialCount: int = 0
+    machineQuantity: float | None = None
     issuedQuantity: float = 0.0
     totalFaults: int | None = None
     overallLrr: float | None = None

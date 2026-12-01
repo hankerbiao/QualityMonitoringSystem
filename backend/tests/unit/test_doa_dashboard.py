@@ -67,7 +67,6 @@ async def test_dashboard_filters_multiple_customers_and_models(monkeypatch):
             else []
         )
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
@@ -91,7 +90,6 @@ async def test_dashboard_filters_customer_ids_and_exposes_options(monkeypatch):
     async def all_rows(view_id, **_filters):
         return [doa("one", "1", "是", 2), doa("two", "2", "是", 3)] if view_id == "SCS_DOA" else []
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
@@ -118,7 +116,6 @@ async def test_unfilled_dimension_drilldown_matches_ranking(monkeypatch):
             else []
         )
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
@@ -133,28 +130,29 @@ async def test_unfilled_dimension_drilldown_matches_ranking(monkeypatch):
         assert [item.salesOrder for item in repairs.items] == ["1"]
 
 
-async def test_doa_snapshot_is_keyed_by_filters_and_expires_after_two_hours(monkeypatch):
+async def test_doa_snapshot_reuses_date_range_and_expires_after_two_hours(monkeypatch):
     from app.services import async_ttl_cache
 
     now = [100.0]
     calls = []
 
     async def load(filters):
-        calls.append(filters.customer)
-        return [], [], [{"customer": filters.customer}], []
+        calls.append(filters.dateFrom)
+        return [], [], [], []
 
     monkeypatch.setattr(async_ttl_cache.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_load_doa_snapshot", load)
-    assert (await doa_service._doa_snapshot(DoaFilters(customer="A")))[2][0]["customer"] == "A"
-    assert (await doa_service._doa_snapshot(DoaFilters(customer="A")))[2][0]["customer"] == "A"
-    assert (await doa_service._doa_snapshot(DoaFilters(customer="B")))[2][0]["customer"] == "B"
+    filters = DoaFilters(dateFrom="2026-11-01", customer="A")
+    await doa_service._doa_snapshot(filters)
+    await doa_service._doa_snapshot(filters.model_copy(update={"customer": "B"}))
+    await doa_service._doa_snapshot(filters.model_copy(update={"dateFrom": "2026-11-02"}))
     now[0] += 7199
-    assert (await doa_service._doa_snapshot(DoaFilters(customer="A")))[2][0]["customer"] == "A"
-    assert calls == ["A", "B"]
+    await doa_service._doa_snapshot(filters)
+    assert calls == ["2026-11-01", "2026-11-02"]
     now[0] += 1
-    assert (await doa_service._doa_snapshot(DoaFilters(customer="A")))[2][0]["customer"] == "A"
-    assert calls == ["A", "B", "A"]
+    await doa_service._doa_snapshot(filters)
+    assert calls == ["2026-11-01", "2026-11-02", "2026-11-01"]
 
 
 async def test_dashboard_reuses_orders_and_shipments_across_filter_changes(monkeypatch):
@@ -174,7 +172,6 @@ async def test_dashboard_reuses_orders_and_shipments_across_filter_changes(monke
     async def all_rows(view_id, **_filters):
         return [doa("one", "1", "是", 2)] if view_id == "SCS_DOA" else []
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SHIPMENTS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.data_gateway, "kk_shipment_batches", shipment_batches)
@@ -210,7 +207,6 @@ async def test_dashboard_and_repairs_share_one_doa_snapshot(monkeypatch):
         calls["doa" if view_id == "SCS_DOA" else "changes"] += 1
         return [doa("one", "1", "是", 2)] if view_id == "SCS_DOA" else []
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
@@ -238,7 +234,6 @@ async def test_snapshot_keeps_only_orders_and_changes_relevant_to_eligible_repai
             {"service_order": "other", "change_type": "换上", "is_revoked": False, "raw": {}},
         ]
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
 
@@ -468,15 +463,16 @@ async def test_empty_shipment_results_keep_unmatched_scs_records_visible(monkeyp
     assert result.summary.repairCount == 2
 
 
-def test_sales_order_scope_does_not_depend_on_last_duplicate_order_row():
-    scopes = doa_service._sales_order_scopes(
-        [
-            doa_service._gateway_order(shipment("0001", 20, "2026-09-01", model="M1")),
-            doa_service._gateway_order(shipment("0001", 30, "2026-09-02", model="M2")),
-        ]
+def test_conflicting_scs_customers_leave_shipments_unassigned():
+    assert (
+        doa_service._customer_names_by_order(
+            [
+                {"sales_order": "XNC1", "customer": "甲"},
+                {"sales_order": "XNC1", "customer": "乙"},
+            ]
+        )
+        == {}
     )
-
-    assert scopes["1"]["model"] == ""
 
 
 async def test_dashboard_exposes_same_snapshot_expiry_when_reused(monkeypatch):
@@ -486,7 +482,6 @@ async def test_dashboard_exposes_same_snapshot_expiry_when_reused(monkeypatch):
     async def all_rows(view_id, **kwargs):
         return [doa("one", "1", "是", 2)] if view_id == "SCS_DOA" else []
 
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)

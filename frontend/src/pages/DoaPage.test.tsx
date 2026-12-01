@@ -50,16 +50,21 @@ describe('DoaPage', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('opens the filters on entry', async () => {
+  it('opens the filters on entry with the last 30 days selected', async () => {
     vi.mocked(doaApi.getDashboard).mockRejectedValue(new Error('数据源不可用'));
     render(<MemoryRouter><DoaPage /></MemoryRouter>);
 
     expect(screen.getByRole('button', { name: /筛选条件/ }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: '统计日期' })).toBeTruthy();
+    const help = screen.getByRole('button', { name: '查看统计日期说明' });
+    fireEvent.focus(help);
+    expect(screen.getByRole('tooltip').textContent).toContain('报修和换件按 DOA 申报单号中的日期筛选');
+    expect(screen.getByRole('tooltip').textContent).toContain('出货按 SAP 实际发货日期筛选');
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-    expect(doaApi.getDashboard).toHaveBeenCalledWith(expect.objectContaining({ dateFrom: monthStart, dateTo: today, timeGranularity: 'day' }));
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+    const dateFrom = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    expect(doaApi.getDashboard).toHaveBeenCalledWith(expect.objectContaining({ dateFrom, dateTo: today, timeGranularity: 'day' }));
     await screen.findByText('数据源不可用');
   });
 

@@ -81,7 +81,6 @@ async def test_customer_uses_all_production_orders_and_plan_date(monkeypatch):
 
     monkeypatch.setattr(doa_service.data_gateway, "export_rows", export_rows)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     selected = DoaFilters(dateFrom="2026-09-01", dateTo="2026-09-30", customers=["字跳"])
     dashboard = await doa_service.build_doa_dashboard(selected)
@@ -126,7 +125,6 @@ async def test_all_orders_and_unmatched_repairs_count_in_summary_and_trend(monke
 
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     filters = DoaFilters(dateFrom="2026-09-01", dateTo="2026-09-30")
     result = await doa_service.build_doa_dashboard(filters)
@@ -152,7 +150,6 @@ async def test_multi_model_product_is_attributed_and_unknown_separately(monkeypa
 
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     all_data = await doa_service.build_doa_dashboard(DoaFilters())
     models = {x.key: x for x in all_data.byModel}
@@ -178,7 +175,6 @@ async def test_order_details_match_denominator_filters_and_paginate(monkeypatch)
 
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     filters = DoaFilters(dateFrom="2026-09-01", dateTo="2026-09-30")
     page = await doa_service.get_doa_orders(filters, 2, 1)
@@ -206,7 +202,6 @@ async def test_blank_quantity_is_excluded_but_zero_is_counted(monkeypatch):
 
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     dashboard = await doa_service.build_doa_dashboard(DoaFilters())
     details = await doa_service.get_doa_repairs(DoaFilters(), 1, 50)
@@ -243,7 +238,6 @@ async def test_repair_uses_declaration_date_and_invalid_codes_are_listed_separat
 
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     filters = DoaFilters(dateFrom="2026-09-01", dateTo="2026-09-30")
     result = await doa_service.build_doa_dashboard(filters)
@@ -290,7 +284,6 @@ async def test_dashboard_counts_valid_declaration_codes_without_plan_backfill(mo
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.data_gateway, "kk_shipment_batches", shipments, raising=False)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     filters = DoaFilters(dateFrom="2026-11-01", dateTo="2026-11-25", timeGranularity="day")
     dashboard = await doa_service.build_doa_dashboard(filters)
@@ -304,6 +297,73 @@ async def test_dashboard_counts_valid_declaration_codes_without_plan_backfill(mo
     normal = await doa_service.get_doa_repairs(filters, 1, 50)
     assert [(row.id, row.declarationDate) for row in normal.items] == [("valid", "2026-11-24")]
     assert (await doa_service.get_doa_orders(filters, 1, 50))["totalQuantity"] == 100
+
+
+@pytest.mark.parametrize("delivery_name", ["", "KK最终用户"])
+async def test_cross_month_repairs_and_shipments_use_same_customer(monkeypatch, delivery_name):
+    async def orders(**kwargs):
+        return [order("XNC3", 70, "2026-12-01", customer="SAP客户"), order("XNC2", 50, "2026-12-01", customer="不应覆盖")]
+
+    async def shipments(*, date_from, date_to):
+        assert (date_from, date_to) == ("2026-12-01", "2026-12-31")
+        return [
+            {
+                "salesOrder": "XNC2",
+                "customerId": "00042",
+                "NAME_ZU": delivery_name,
+                "shipmentDate": "2026-12-01",
+                "quantity": 50,
+            },
+            {
+                "salesOrder": "XNC3",
+                "customerId": "99",
+                "shipmentDate": "2026-12-01",
+                "quantity": 70,
+            },
+            {"salesOrder": "XNC4", "customerId": "00077", "shipmentDate": "2026-12-01", "quantity": 3},
+        ]
+
+    async def delivery_rows(_method, _path, *, filters, **kwargs):
+        return (
+            [{"VBELN": "XNC1", "KUNNR": "42", "WADAT": "20261130", "NAME_ZU": delivery_name}]
+            if filters["salesOrder"] == "XNC1"
+            else []
+        )
+
+    async def rows(view, **kwargs):
+        if view == "SCS_CHANGE":
+            return [{"service_order": "cross-month", "change_type": "换上", "raw": {}}]
+        return [
+            {**repair("cross-month", "XNC1", "M1", 2, "2026-12-02"), "customer": "SCS客户"},
+            {**repair("historical", "XNC2", "M1", 1, "2026-11-30"), "customer": "SCS客户"},
+        ]
+
+    monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
+    monkeypatch.setattr(doa_service.data_gateway, "kk_shipment_batches", shipments)
+    monkeypatch.setattr(doa_service.data_gateway, "all_pages", delivery_rows)
+    monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
+
+    customer = delivery_name or "SCS客户"
+    filters = DoaFilters(dateFrom="2026-12-01", dateTo="2026-12-31", customers=[customer])
+    assert (await doa_service.get_doa_options())["customers"] == ["SCS客户"]
+    dashboard = await doa_service.build_doa_dashboard(filters)
+    assert dashboard.customerOptions == sorted(["00077", "SAP客户", customer])
+    assert dashboard.customerOptionLabels == {}
+    assert dashboard.summary.shippedCount == 50
+    assert dashboard.summary.repairCount == dashboard.summary.replacementCount == 2
+    assert dashboard.summary.repairRate == 4
+    assert [(r.period, r.shippedCount, r.repairCount) for r in dashboard.trend] == [
+        ("2026-12", 50, 2)
+    ]
+    assert (await doa_service.get_doa_orders(filters, 1, 50))["totalQuantity"] == 50
+    detail = await doa_service.get_doa_repairs(filters, 1, 50)
+    assert [(r.id, r.customer, r.customerId) for r in detail.items] == [("cross-month", customer, "42")]
+    other = filters.model_copy(update={"customers": ["SAP客户"]})
+    unmatched = await doa_service.build_doa_dashboard(other)
+    assert unmatched.summary.repairCount == 0
+    assert unmatched.summary.shippedCount == 70
+    raw_id = filters.model_copy(update={"customers": ["00077"]})
+    assert (await doa_service.get_doa_orders(raw_id, 1, 50))["totalQuantity"] == 3
 
 
 async def test_duplicate_host_declarations_keep_details_and_count_on_first_valid_day(monkeypatch):
@@ -334,7 +394,6 @@ async def test_duplicate_host_declarations_keep_details_and_count_on_first_valid
 
     monkeypatch.setattr(doa_service.data_gateway, "all_orders", orders)
     monkeypatch.setattr(doa_service.scs_gateway, "all", rows)
-    monkeypatch.setattr(doa_service, "_DOA_ORDERS_CACHE", doa_service.AsyncTTLCache())
     monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
     filters = DoaFilters(dateFrom="2026-10-01", dateTo="2026-10-31", timeGranularity="day")
     dashboard = await doa_service.build_doa_dashboard(filters)

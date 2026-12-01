@@ -6,13 +6,14 @@ import { useFloatingFilter } from './useFloatingFilter';
 interface MultiSelectProps {
   label: string;
   options: string[];
+  optionLabels?: Record<string, string>;
   value: string[];
   onChange: (value: string[]) => void;
   floating?: boolean;
   single?: boolean;
 }
 
-export function MultiSelect({ label, options, value, onChange, floating = false, single = false }: MultiSelectProps) {
+export function MultiSelect({ label, options, optionLabels, value, onChange, floating = false, single = false }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const root = useRef<HTMLDivElement>(null);
@@ -21,12 +22,16 @@ export function MultiSelect({ label, options, value, onChange, floating = false,
   const floatingStyle = useFloatingFilter(open && floating, trigger, panel, 224);
   const available = [...new Set([...options, ...value])];
   const normalizedSearch = search.trim().toLocaleLowerCase();
-  const filtered = available.filter((option) => option.toLocaleLowerCase().includes(normalizedSearch));
+  const displayLabel = (option: string) => optionLabels && Object.hasOwn(optionLabels, option)
+    ? optionLabels[option] : option;
+  const selectedLabels = value.map(displayLabel);
+  const filtered = available.filter((option) => option.toLocaleLowerCase().includes(normalizedSearch)
+    || displayLabel(option).toLocaleLowerCase().includes(normalizedSearch));
   const title = label.replace(/（多选）$/, '');
   const ariaLabel = single ? title : label.endsWith('（多选）') ? label : `${label}（多选）`;
   const summary = value.length === 0
     ? `全部${title}`
-    : value.length === 1 ? value[0] : `${value[0]} 等 ${value.length} 项`;
+    : value.length === 1 ? selectedLabels[0] : `${selectedLabels[0]} 等 ${value.length} 项`;
 
   useEffect(() => {
     const closeOnOutsideClick = (event: MouseEvent) => {
@@ -52,7 +57,7 @@ export function MultiSelect({ label, options, value, onChange, floating = false,
         aria-label={ariaLabel}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={value.join('、') || undefined}
+        title={selectedLabels.join('、') || undefined}
         onClick={() => { setOpen((current) => !current); setSearch(''); }}
         className={`mt-1 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-white px-2.5 text-left text-sm font-normal outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 ${
           value.length ? 'border-teal-300 text-slate-800' : 'border-slate-300 text-slate-500'
@@ -107,7 +112,7 @@ export function MultiSelect({ label, options, value, onChange, floating = false,
                   }}
                   className="size-3.5 rounded border-slate-300 accent-teal-700"
                 />
-                <span className="min-w-0 flex-1 break-all">{option}</span>
+                <span className="min-w-0 flex-1 break-all">{displayLabel(option)}</span>
               </label>
             )) : (
               <p className="px-3 py-4 text-center text-xs font-normal text-slate-400">

@@ -721,6 +721,16 @@ async def _load(query: LRRListQuery) -> LRRListResponse:
         # rates immediately after the user submits conditions.
         response = _full_usage_response(usage_rows, query)
         fault_scope = "lazy"
+    visible_groups = {(row.materialNumber, row.month) for row in response.items}
+    planned_by_order: dict[str, float | None] = {}
+    for row in bom:
+        group = (str(row.get("MATNR") or "").strip(), month_from_date(row.get("GSTRS")))
+        order = normalize_production_order(row.get("AUFNR_1"))
+        if group in visible_groups and order and planned_by_order.get(order) is None:
+            planned_by_order[order] = _optional_quantity(row.get("_planned_quantity"))
+    quantities = [quantity for quantity in planned_by_order.values() if quantity is not None]
+    if len(quantities) == len(planned_by_order):
+        response.summary.machineQuantity = sum(quantities, 0.0)
     # The rich view may ignore a multi-material filter on older gateway
     # deployments and turn a small description lookup into another full scan.
     # Keep the fast list path bounded; detail/export requests can still use the

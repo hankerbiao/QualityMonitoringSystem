@@ -29,7 +29,7 @@ app/
 │   ├── settings.py     # 设置、影像数据源、机型指标和邮件预警接口
 │   └── auth.py         # 本地登录、/me、/logout、/refresh
 ├── core/
-│   ├── config.py       # pydantic-settings (MongoDB 27019, JWT secret)
+│   ├── config.py       # pydantic-settings (MongoDB, JWT secret)
 │   └── logger.py       # Loguru + audit logger
 └── db/
     └── mongodb.py      # Motor 异步连接
@@ -37,7 +37,7 @@ app/
 
 ## Key Conventions
 
-- **MongoDB 端口**: 27019 (非默认 27017)
+- **MongoDB**: `rs0` 副本集，端口 `27017`，数据库 `quali-board`
 - **配置存储**: configs 集合，key-value 文档 (mes_config, model_targets, email_alert_config)
 - **Session**: sessions 集合，TTL 索引 30 天
 - **本地登录**: Argon2id 密码校验 → Session 创建 → 双 token

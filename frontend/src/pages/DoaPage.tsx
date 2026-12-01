@@ -37,7 +37,7 @@ import { DateRangePicker } from "../components/shared/DateRangePicker";
 import { MultiSelect } from "../components/shared/MultiSelect";
 import { buildDoaWorkbook } from "../components/doa/exportData";
 import { useAuth } from "../context/AuthContext";
-import { formatLocalDate } from "../utils/dateRange";
+import { formatLocalDate, recentDateRange } from "../utils/dateRange";
 import * as XLSX from "xlsx";
 
 
@@ -49,9 +49,7 @@ function granularityForRange(from: string, to: string): DoaTimeGranularity {
     : "month";
 }
 function defaultFilters(): DoaFilters {
-  const now = new Date();
-  const dateFrom = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1));
-  const dateTo = formatLocalDate(now);
+  const { from: dateFrom, to: dateTo } = recentDateRange(30);
   return {
     dateFrom,
     dateTo,
@@ -437,6 +435,11 @@ export default function DoaPage() {
                 <div className="min-w-0 sm:col-span-2 md:w-[300px]">
                   <DateRangePicker
                     label="统计日期"
+                    labelHelp={
+                      <HelpTooltip label="查看统计日期说明">
+                        报修和换件按 DOA 申报单号中的日期筛选（如 KX202612010016 对应 2026-12-01）。出货按 SAP 实际发货日期筛选。
+                      </HelpTooltip>
+                    }
                     from={filters.dateFrom}
                     to={filters.dateTo}
                     disabled={loading}
@@ -445,7 +448,15 @@ export default function DoaPage() {
                     }
                   />
                 </div>
-                <div className="min-w-0 md:w-[200px]"><MultiSelect label="客户" options={options.customers} value={filters.customers?.length ? filters.customers : filters.customer ? [filters.customer] : []} onChange={(customers) => apply({ customers, customer: "" })} /></div>
+                <div className="min-w-0 md:w-[200px]">
+                  <MultiSelect
+                    label="客户"
+                    options={data?.customerOptions ?? options.customers}
+                    optionLabels={data?.customerOptionLabels}
+                    value={filters.customers?.length ? filters.customers : filters.customer ? [filters.customer] : []}
+                    onChange={(customers) => apply({ customers, customer: "" })}
+                  />
+                </div>
                 <div className="min-w-0 md:w-[200px]">
                   <MultiSelect
                     label="机型"
@@ -520,7 +531,7 @@ export default function DoaPage() {
             value={loading ? "…" : <Link className="text-blue-700 hover:underline" to={`/doa/orders?${doaApi.buildQuery(filters)}`}>{num(summary?.shippedCount ?? 0)}</Link>}
             detail=""
             accent="bg-indigo-500"
-            help="按 5000 公司 SAP KK 交付明细的发货日期、客户和机型筛选，按交付批次去重后汇总 LFIMG。"
+            help="出货量按 5000 公司 SAP KK 实际发货日期筛选，按交付批次去重后汇总 LFIMG。按客户筛选时，通过销售订单号关联 SCS DOA 的客户。"
           />
           <Stat
             label="有效 DOA 申报"
@@ -648,7 +659,7 @@ export default function DoaPage() {
           <div className="min-w-0 border border-slate-200 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 sm:px-4">
               <div className="flex items-center gap-1"><h2 className="text-sm font-semibold text-slate-900">维度排行</h2>
-                <HelpTooltip label="查看客户与机型排行说明">按客户或机型分别汇总有效报修、换件数量和实际出货量，再计算报修率或换件率。按所选比率降序显示前 10 项，出货数量为 0 时比率显示“—”。机型直接使用 SCS 主机型号字段，未返回或冲突的归为“未匹配机型”；客户无法匹配的单独列示。</HelpTooltip>
+                <HelpTooltip label="查看客户与机型排行说明">按客户或机型分别汇总有效报修、换件数量和实际出货量，再计算报修率或换件率。按所选比率降序显示前 10 项，出货数量为 0 时比率显示“—”。机型直接使用 SCS 主机型号字段，未返回或冲突的归为“未匹配机型”；客户优先使用 KK 出货明细的 NAME_ZU。报修和换件按销售订单号关联唯一的客户名称，缺少时依次使用申报客户、订单关联名称或客户 ID。</HelpTooltip>
               </div>
               <div role="group" aria-label="排行维度" className="inline-flex border border-slate-200">
                 <button type="button" aria-pressed={rankingDimension === "customer"} onClick={() => setRankingDimension("customer")} className={`h-8 px-3 text-xs font-medium transition-colors ${rankingDimension === "customer" ? "bg-slate-900 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}>客户</button>

@@ -50,6 +50,8 @@ export interface DoaDashboard {
   byCustomer: DoaDimensionItem[];
   byModel: DoaDimensionItem[];
   modelOptions?: string[];
+  customerOptions?: string[];
+  customerOptionLabels?: Record<string, string>;
   unmatchedOrders: { salesOrder: string; recordCount: number }[];
 }
 

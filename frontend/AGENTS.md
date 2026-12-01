@@ -36,7 +36,6 @@ npm run clean    # Remove dist/ and server.js
 
 - **刷新后重新登录 bug**: `ProtectedLayout` 必须等 `isAuthLoaded` 为 true 后才检查 `isAuthenticated`
 - **HMR**: `DISABLE_HMR=true` 环境变量禁用热更新
-- **MongoDB**: 后端端口 **27019**
 
 ## Testing
 

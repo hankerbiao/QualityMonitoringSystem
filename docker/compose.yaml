@@ -3,8 +3,6 @@ name: quality-monitoring-system
 x-backend-environment: &backend-environment
   APP_NAME: ${APP_NAME:-QualiBoard}
   DEBUG: ${DEBUG:-false}
-  MONGODB_URL: ${MONGODB_URL:-mongodb://10.17.154.252:27019}
-  MONGODB_DB_NAME: ${MONGODB_DB_NAME:-quality_monitoring}
   DATA_GATEWAY_URL: ${DATA_GATEWAY_URL:-http://10.17.154.65:8020}
   DATA_GATEWAY_TIMEOUT_SECONDS: ${DATA_GATEWAY_TIMEOUT_SECONDS:-120}
   DATA_GATEWAY_QUERY_CONCURRENCY: ${DATA_GATEWAY_QUERY_CONCURRENCY:-32}
@@ -46,6 +44,8 @@ services:
         HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
         HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
         NO_PROXY: ${BUILD_NO_PROXY:-}
+    env_file:
+      - .env.mongo
     environment: *backend-environment
     ports:
       - "${BACKEND_PORT:-4001}:8000"
@@ -107,6 +107,8 @@ services:
   init-config:
     image: quality-monitoring-backend:local
     profiles: ["tools"]
+    env_file:
+      - .env.mongo
     environment: *backend-environment
     command: ["python", "init_default_settings.py"]
     restart: "no"
