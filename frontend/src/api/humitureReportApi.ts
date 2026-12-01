@@ -13,16 +13,14 @@ export interface ReportFilters extends EquipmentFilters {
   status: string;
 }
 
-export interface ReportCriteria extends EquipmentFilters {
-  timeStart: string;
-  timeEnd: string;
-}
+export type ReportTimeCriteria = { timeStart: string; timeEnd: string } | { allTime: true };
+export type ReportCriteria = EquipmentFilters & ReportTimeCriteria;
 
-export interface ReportQuery extends ReportCriteria {
+export type ReportQuery = ReportCriteria & {
   status: string;
   current: number;
   pageSize: number;
-}
+};
 
 export interface HumitureRow {
   id: string;

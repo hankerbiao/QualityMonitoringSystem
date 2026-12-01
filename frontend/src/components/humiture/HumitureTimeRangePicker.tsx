@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import type { ReportTimeCriteria } from '../../api/humitureReportApi';
 
 const presets = [
   { days: 1, label: '最近 1 天' },
@@ -9,9 +10,8 @@ const presets = [
 ] as const;
 
 type Days = typeof presets[number]['days'];
-type ExactRange = { timeStart: string; timeEnd: string };
-export type HumitureTimeRange = { days: Days } | ExactRange;
-export const DEFAULT_HUMITURE_RANGE = { days: 1 } as const;
+export type HumitureTimeRange = { days: Days } | ReportTimeCriteria;
+export const DEFAULT_HUMITURE_RANGE = { allTime: true } as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -20,19 +20,23 @@ const dateTime = new Intl.DateTimeFormat('sv-SE', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
-export function resolveHumitureRange(value: HumitureTimeRange): ExactRange {
-  if (!('days' in value)) return value;
+function recentRange(days: Days) {
   const now = Date.now();
   return {
-    timeStart: dateTime.format(now - value.days * DAY_MS).replace(' ', 'T'),
+    timeStart: dateTime.format(now - days * DAY_MS).replace(' ', 'T'),
     timeEnd: dateTime.format(now).replace(' ', 'T'),
   };
+}
+
+export function resolveHumitureRange(value: HumitureTimeRange): ReportTimeCriteria {
+  return 'days' in value ? recentRange(value.days) : value;
 }
 
 const fieldClass = 'h-9 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600';
 
 function rangeDraft(value: HumitureTimeRange) {
-  const { timeStart, timeEnd } = resolveHumitureRange(value);
+  const range = resolveHumitureRange(value);
+  const { timeStart, timeEnd } = 'allTime' in range ? recentRange(1) : range;
   return {
     startDay: timeStart.slice(0, 10),
     endDay: timeEnd.slice(0, 10),
@@ -66,7 +70,7 @@ export function HumitureTimeRangePicker({ value, onChange }: {
   monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
   const monthLabel = firstDay.getUTCFullYear() + ' 年 ' + (firstDay.getUTCMonth() + 1) + ' 月';
   const [error, setError] = useState('');
-  const summary = 'days' in value
+  const summary = 'allTime' in value ? '全部时间' : 'days' in value
     ? presets.find((preset) => preset.days === value.days)?.label
     : value.timeStart.replace('T', ' ') + ' 至 ' + value.timeEnd.replace('T', ' ');
 
@@ -159,20 +163,23 @@ export function HumitureTimeRangePicker({ value, onChange }: {
         className="flex h-9 w-full items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-left text-sm hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-600">
         <CalendarClock aria-hidden="true" className="size-4 shrink-0 text-blue-700" />
         <span className="min-w-0 flex-1">
-          {'days' in value ? (
-            <span className="block truncate">{summary}</span>
-          ) : (
+          {'timeStart' in value ? (
             <span className="block text-xs leading-tight tabular-nums">
               <span className="block truncate">{value.timeStart.replace('T', ' ')}</span>
               <span className="block truncate">至 {value.timeEnd.replace('T', ' ')}</span>
             </span>
-          )}
+          ) : <span className="block truncate">{summary}</span>}
         </span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500" />
       </button>
       {open && (
         <div id={id} role="group" aria-label="选择时间范围" className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-9rem)] w-[calc(100vw-3.25rem)] max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+            <button type="button" onClick={() => commit(DEFAULT_HUMITURE_RANGE)}
+              aria-pressed={'allTime' in value}
+              className="col-span-2 rounded-md border border-slate-200 px-1.5 py-2 text-xs hover:border-blue-300 hover:bg-blue-50 aria-pressed:border-blue-400 aria-pressed:bg-blue-50 aria-pressed:text-blue-800 sm:col-span-1">
+              全部时间
+            </button>
             {presets.map((preset) => (
               <button key={preset.days} type="button" onClick={() => commit({ days: preset.days })}
                 aria-pressed={'days' in value && value.days === preset.days}

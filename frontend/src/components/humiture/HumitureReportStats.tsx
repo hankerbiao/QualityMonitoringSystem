@@ -98,7 +98,9 @@ export function HumitureReportStats({ data, statuses, activeStatus, loading, err
             ))}
           </ol>
         ) : (
-          <p className="mt-3 text-sm text-slate-500">{data ? '当前范围内没有异常记录' : loading ? '正在统计…' : '暂无统计'}</p>
+          <p className="mt-3 text-sm text-slate-500">
+            {data ? (abnormal ? '暂时无法获取异常趋势' : '当前范围内没有异常记录') : loading ? '正在统计…' : '暂无统计'}
+          </p>
         )}
       </div>
     </section>

@@ -20,6 +20,8 @@ STATUSES = ("/coreDict/getByCode", {"code": "grounding_status", "appLang": "zh-C
 COLORS = ("/coreDeviceColor/list", {})
 REPORT_STATUSES = (1, 2, 3, 4, 5)
 ABNORMAL_STATUS = 2
+# The source requires both bounds, including for an unfiltered history query.
+SOURCE_HISTORY_BOUNDS = {"timeStart": "1970-01-01 00:00:00", "timeEnd": "2099-12-31 23:59:59"}
 
 ORGANIZATION_FILTERS = {
     "coreDeviceId": DEVICES,
@@ -284,27 +286,47 @@ def _trend_ranges(start: str, end: str) -> list[tuple[str, str]]:
     ]
 
 
-async def get_report_stats(params: dict) -> ReportStats:
-    ranges = _trend_ranges(params["timeStart"], params["timeEnd"])
+async def get_report_stats(params: dict, *, all_time: bool = False) -> ReportStats:
     async with _client() as client:
         upstream_params, company = await _prepare_report(client, params)
         base_params = {**upstream_params, "current": 1, "pageSize": 1}
         limit = asyncio.Semaphore(4)
 
-        async def count(**overrides) -> int:
+        async def read(**overrides) -> dict:
             async with limit:
-                payload = await _read_report(client, {**base_params, **overrides}, company)
-                return payload["totalCount"]
+                return await _read_report(client, {**base_params, **overrides}, company)
+
+        async def count(**overrides) -> int:
+            return (await read(**overrides))["totalCount"]
+
+        async def window() -> tuple[int, list[tuple[str, str]]]:
+            latest = await read()
+            total = latest["totalCount"]
+            if not all_time:
+                return total, _trend_ranges(params["timeStart"], params["timeEnd"])
+            if not total:
+                return total, []
+            # The list is ordered newest first. Read its last record to find
+            # the available history instead of dividing the broad bounds.
+            oldest = await read(current=total) if total > 1 else latest
+            if not latest["data"] or not oldest["data"]:
+                return total, []
+            try:
+                start = oldest["data"][0]["createTime"]
+                end = latest["data"][0]["createTime"]
+                return total, _trend_ranges(start, end)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise HTTPException(status_code=502, detail="温湿度记录时间格式异常") from exc
 
         totals = await asyncio.gather(
-            count(),
+            window(),
             *(count(status=status) for status in REPORT_STATUSES),
             return_exceptions=True,
         )
         for value in totals:
             if isinstance(value, BaseException):
                 raise value
-        total, *counts = totals
+        (total, ranges), *counts = totals
         status_counts = [
             StatusCount(status=status, count=value)
             for status, value in zip(REPORT_STATUSES, counts, strict=True)
@@ -313,7 +335,7 @@ async def get_report_stats(params: dict) -> ReportStats:
             status_counts.append(StatusCount(status=None, count=other))
 
         abnormal = counts[REPORT_STATUSES.index(ABNORMAL_STATUS)]
-        if not abnormal or len(ranges) == 1:
+        if not abnormal or len(ranges) <= 1:
             trend_counts = [abnormal] * len(ranges)
         else:
             trend_counts = await asyncio.gather(
