@@ -1,0 +1,67 @@
+"""温湿度设备报表实时查询 API。"""
+
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi import Response as FastAPIResponse
+from pydantic import BaseModel, Field
+
+from app.auth_permissions import dashboard_dependency
+from app.schemas.common import Response
+from app.services.humiture_service import (
+    FilterOptions,
+    ReportPage,
+    ReportStats,
+    get_filter_options,
+    get_report,
+    get_report_stats,
+)
+
+router = APIRouter(dependencies=[Depends(dashboard_dependency("humiture-report"))])
+
+
+class ReportCriteria(BaseModel):
+    timeStart: datetime
+    timeEnd: datetime
+    coreCompanyId: int | None = Field(None, gt=0)
+    coreFactoryId: int | None = Field(None, gt=0)
+    coreLineId: int | None = Field(None, gt=0)
+    coreDeviceId: int | None = Field(None, gt=0)
+    uuid: str = Field("", max_length=100)
+
+    def source_params(self) -> dict:
+        if self.timeStart.tzinfo is not None or self.timeEnd.tzinfo is not None:
+            raise HTTPException(status_code=400, detail="请使用北京时间查询")
+        if self.timeStart > self.timeEnd:
+            raise HTTPException(status_code=400, detail="开始时间不能晚于结束时间")
+        params = self.model_dump(exclude_none=True, exclude={"uuid"})
+        params["timeStart"] = self.timeStart.isoformat(sep=" ", timespec="seconds")
+        params["timeEnd"] = self.timeEnd.isoformat(sep=" ", timespec="seconds")
+        if serial := self.uuid.strip():
+            params["uuid"] = serial
+        return params
+
+
+class ReportQuery(ReportCriteria):
+    current: int = Field(1, ge=1)
+    pageSize: int = Field(10, ge=1, le=100)
+    status: int | None = Field(None, gt=0)
+
+
+@router.get("/filter-options", response_model=Response[FilterOptions])
+async def list_options(response: FastAPIResponse):
+    response.headers["Cache-Control"] = "private, no-store"
+    return Response(success=True, data=await get_filter_options())
+
+
+@router.get("/list", response_model=Response[ReportPage])
+async def list_report(query: Annotated[ReportQuery, Depends()], response: FastAPIResponse):
+    response.headers["Cache-Control"] = "private, no-store"
+    return Response(success=True, data=await get_report(query.source_params()))
+
+
+@router.get("/stats", response_model=Response[ReportStats])
+async def report_stats(query: Annotated[ReportCriteria, Depends()], response: FastAPIResponse):
+    response.headers["Cache-Control"] = "private, no-store"
+    return Response(success=True, data=await get_report_stats(query.source_params()))

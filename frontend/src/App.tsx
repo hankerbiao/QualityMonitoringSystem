@@ -15,6 +15,7 @@ const RepairQualityPage = lazy(() => import('./pages/RepairQualityPage'));
 const ReinsertRatePage = lazy(() => import('./pages/ReinsertRatePage'));
 const LRRPage = lazy(() => import('./pages/LRRPage'));
 const ProcessRecordsPage = lazy(() => import('./pages/ProcessRecordsPage'));
+const HumitureReportPage = lazy(() => import('./pages/HumitureReportPage'));
 const IncomingMaterialsPage = lazy(() => import('./pages/IncomingMaterialsPage'));
 const BatchExceptionPage = lazy(() => import('./pages/BatchExceptionPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -137,6 +138,7 @@ function AppContent() {
         <Route path="/reinsert-rate" element={<DashboardAccess permission="reinsert-rate"><DashboardStatusAccess dashboardId="reinsert-rate"><ReinsertRatePage /></DashboardStatusAccess></DashboardAccess>} />
         <Route path="/lrr" element={<DashboardAccess permission="lrr"><DashboardStatusAccess dashboardId="lrr"><LRRPage /></DashboardStatusAccess></DashboardAccess>} />
           <Route path="/process-records" element={<DashboardAccess permission="process-records"><ProcessRecordsPage /></DashboardAccess>} />
+          <Route path="/humiture-report" element={<DashboardAccess permission="humiture-report"><HumitureReportPage /></DashboardAccess>} />
           <Route path="/incoming-materials" element={<DashboardAccess permission="incoming-materials"><DashboardStatusAccess dashboardId="incoming-materials"><IncomingMaterialsPage /></DashboardStatusAccess></DashboardAccess>} />
           <Route path="/batch-exception" element={<DashboardAccess permission="batch-exception"><DashboardStatusAccess dashboardId="batch-exception"><BatchExceptionPage /></DashboardStatusAccess></DashboardAccess>} />
           <Route path="/operations" element={<DashboardAccess permission="admin"><OperationsPage /></DashboardAccess>} />

@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     # gateway responses only; all dashboard calculations remain in this app.
     DATA_GATEWAY_CACHE_TTL_SECONDS: float = 10.0
     PROCESS_RECORD_CREDENTIAL_KEY: str = ""
+    HUMITURE_BASE_URL: str = "http://10.2.20.12:8087"
 
     # API 配置
     API_V1_PREFIX: str = "/api"

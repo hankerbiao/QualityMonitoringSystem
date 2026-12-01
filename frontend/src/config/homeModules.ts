@@ -8,6 +8,7 @@ import {
   Factory,
   Gauge,
   Layers3,
+  Thermometer,
   Wrench,
 } from 'lucide-react';
 
@@ -157,6 +158,16 @@ export const toolModules: readonly HomeModuleDefinition[] = [
     icon: Camera,
     accent: 'cyan',
     path: '/process-records',
+    status: 'available',
+  },
+  {
+    id: 'humiture-report',
+    code: '',
+    title: '工厂温湿度实时看板(测试)',
+    description: '实时查询设备温湿度、上下限和异常趋势。',
+    icon: Thermometer,
+    accent: 'blue',
+    path: '/humiture-report',
     status: 'available',
   },
 ];

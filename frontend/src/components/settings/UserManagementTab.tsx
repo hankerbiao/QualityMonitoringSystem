@@ -10,6 +10,7 @@ const PERMISSIONS = [
   ['reinsert-rate', '重插率分析'],
   ['lrr', 'LRR 部件故障率'],
   ['process-records', '关键工位影像追溯'],
+  ['humiture-report', '工厂温湿度实时看板(测试)'],
   ['incoming-materials', '来料质量'],
   ['batch-exception', '批次异常'],
   ['doa', 'DOA 报修率'],
