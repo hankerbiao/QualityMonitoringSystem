@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from app.api.lrr import _usage_by_order
@@ -22,22 +24,18 @@ async def test_lrr_requires_sales_order_match_even_outside_metadata_date_scope(m
         if "productionOrder" not in filters:
             return [{"aufnr": "000000000001", "raw": {"data": {"AUART": "PP01"}}}]
         lookups.append(filters["productionOrder"])
-        if filters["productionOrder"] == "000000000002":
+        if "000000000002" in filters["productionOrder"].split(","):
             return [{"aufnr": "2", "raw": {"data": {"AUART": "PP01"}}}]
         return []
 
-    async def reversed_orders(_orders):
-        return set()
-
     monkeypatch.setattr(lrr_gateway.data_gateway, "all_bom_rows", all_bom_rows)
     monkeypatch.setattr(lrr_gateway.data_gateway, "all_orders", all_orders)
-    monkeypatch.setattr(lrr_gateway, "reversed_orders", reversed_orders)
     rows = await lrr_gateway.load_bom(
         planned_date_from="2026-03-01", planned_date_to="2026-03-31",
         include_order_metadata=True, exclude_rty_orders=True, verify_order_exists=True,
     )
     assert {row["AUFNR_1"] for row in rows} == {"000000000001", "000000000002"}
-    assert set(lookups) == {"000000000002", "000000000003"}
+    assert lookups == ["000000000002,000000000003"]
 
     rows = await lrr_gateway.load_bom(
         planned_date_from="2026-03-01", planned_date_to="2026-03-31",
@@ -119,9 +117,6 @@ async def test_lrr_bom_excludes_rty_ineligible_orders(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_lrr_pn_filter_keeps_an_order_reversed_on_another_material(monkeypatch):
-    async def reversed_orders(_orders):
-        return {"1"}
-
     async def all_bom_rows(**_filters):
         return [
             {
@@ -145,7 +140,6 @@ async def test_lrr_pn_filter_keeps_an_order_reversed_on_another_material(monkeyp
 
     monkeypatch.setattr(lrr_gateway.data_gateway, "all_bom_rows", all_bom_rows)
     monkeypatch.setattr(lrr_gateway.data_gateway, "all_orders", all_orders)
-    monkeypatch.setattr(lrr_gateway, "reversed_orders", reversed_orders)
 
     rows = await lrr_gateway.load_bom(
         material_number="PN-SELECTED",
@@ -159,37 +153,23 @@ async def test_lrr_pn_filter_keeps_an_order_reversed_on_another_material(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_lrr_filtered_order_rows_mark_orders_reversed_on_another_material(monkeypatch):
-    async def reversed_orders(_orders):
-        return {"1"}
+async def test_lrr_filtered_order_rows_only_mark_reversals_on_requested_page(monkeypatch):
+    from app.api import lrr
 
-    async def all_bom_rows(**_filters):
-        return [
-            {
-                "id": "selected-pn-posting",
-                "AUFNR_1": "1",
-                "MATNR": "PN-SELECTED",
-                "MENGE_A": 1,
-                "BWART": "261",
-                "GSTRS": "20260301",
-            }
-        ]
-
-    async def all_orders(**_filters):
-        return [{"aufnr": "1", "raw": {"data": {"AUART": "PP01", "ZSTAT": "ACTIVE"}}}]
-
-    monkeypatch.setattr(lrr_gateway.data_gateway, "all_bom_rows", all_bom_rows)
-    monkeypatch.setattr(lrr_gateway.data_gateway, "all_orders", all_orders)
-    monkeypatch.setattr(lrr_gateway, "reversed_orders", reversed_orders)
-
-    rows = await lrr_gateway.load_bom(
-        material_number="PN-SELECTED",
-        planned_date_from="2026-03-01",
-        planned_date_to="2026-03-31",
-        include_order_metadata=True,
+    load_bom = AsyncMock(return_value=[
+        {"AUFNR_1": "1", "GSTRS": "20260302", "_order_missing": True},
+        {"AUFNR_1": "2", "GSTRS": "20260301", "_order_missing": True},
+    ])
+    reversed_orders = AsyncMock(return_value={"1", "2"})
+    monkeypatch.setattr(lrr, "_load_filtered_bom", load_bom)
+    monkeypatch.setattr(lrr, "reversed_orders", reversed_orders)
+    response = await lrr.get_lrr_filtered_orders.__wrapped__(
+        None, page=1, limit=1, plannedDateFrom="2026-01-01", plannedDateTo="2026-12-01",
+        salesOrders=["XNC2634600"],
     )
-
-    assert rows[0]["_cxflg"] == "X"
+    assert response.items[0].productionOrder == "1"
+    assert response.items[0].reversalFlag == "X"
+    reversed_orders.assert_awaited_once_with({"1"})
 
 
 def test_lrr_order_type_filter_excludes_faults_without_verified_order():
@@ -312,16 +292,15 @@ async def test_load_bom_normalizes_gateway_rows_and_applies_exact_filters(monkey
             "dateTo": "2026-08-31",
             "timeField": "planned",
             "materialCode": "",
-            "keyword": "1",
+            "productionOrder": "000000000001",
         }
     ]
 
 
 @pytest.mark.asyncio
-async def test_load_bom_keeps_identical_postings_but_deduplicates_overlapping_keyword_reads(
+async def test_order_scoped_bom_uses_one_annual_read_and_keeps_identical_postings(
     monkeypatch,
 ):
-    calls = 0
     postings = [
         {
             "AUFNR_1": "000030237838",
@@ -349,20 +328,34 @@ async def test_load_bom_keeps_identical_postings_but_deduplicates_overlapping_ke
         },
     ]
 
-    async def all_bom_rows(**_filters):
-        nonlocal calls
-        calls += 1
-        return [dict(row) for row in postings]
-
+    all_bom_rows = AsyncMock(return_value=postings)
+    all_orders = AsyncMock(return_value=[{"aufnr": "30237838"}])
+    reversed_orders = AsyncMock()
+    monkeypatch.setattr(lrr_gateway.data_gateway, "export_rows", reversed_orders)
     monkeypatch.setattr(lrr_gateway.data_gateway, "all_bom_rows", all_bom_rows)
+    monkeypatch.setattr(lrr_gateway.data_gateway, "all_orders", all_orders)
 
     rows = await lrr_gateway.load_bom(
-        order_keyword="000030237838,100002099",
-        planned_date_from="2026-11-04",
-        planned_date_to="2026-11-04",
+        sales_order="100002099,XNC2634600",
+        planned_date_from="2026-01-01",
+        planned_date_to="2026-12-01",
+        include_order_metadata=True,
+        exclude_rty_orders=True,
+        verify_order_exists=True,
     )
 
-    assert calls == 2
+    all_bom_rows.assert_awaited_once_with(
+        require_bwart=True,
+        dateFrom="2026-01-01",
+        dateTo="2026-12-01",
+        timeField="planned",
+        materialCode="",
+        salesOrder="100002099,XNC2634600",
+    )
+    all_orders.assert_awaited_once_with(
+        productionOrder="000030237838", dateFrom="2026-01-01", dateTo="2026-12-01"
+    )
+    reversed_orders.assert_not_awaited()
     assert len(rows) == 3
     usage = _usage_by_order(rows, "PN-1", "2026-11")
     assert (usage.issuedQuantity, usage.returnedQuantity, usage.usageQuantity) == (8, 4, 4)

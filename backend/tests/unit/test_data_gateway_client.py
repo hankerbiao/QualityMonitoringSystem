@@ -656,79 +656,39 @@ async def test_stream_text_coalesces_concurrent_loads():
 
 
 @pytest.mark.asyncio
-async def test_bom_stream_falls_back_to_paginated_view_when_gstrs_is_missing():
+@pytest.mark.parametrize("header", ["id\tMATNR", "id\tGSTRS"])
+async def test_bom_stream_rejects_missing_required_columns_without_pagination(header):
     client = DataGatewayClient("http://gateway.test", timeout=2)
-    calls: list[str] = []
-    captured: dict[str, object] = {}
-
-    async def request_json(method: str, path: str, **kwargs: object):
-        del method
-        calls.append(path)
-        captured.update(kwargs)
-        return {"items": [{"id": "bom-1", "GSTRS": "2026-09-20"}], "total": 1}
-
-    client.request_json = request_json  # type: ignore[method-assign]
+    client.all_pages = AsyncMock()  # type: ignore[method-assign]
     client._client = httpx.AsyncClient(
-        transport=httpx.MockTransport(
-            lambda _request: httpx.Response(200, text="id\tMATNR\nrow-1\tPN-1\n")
-        ),
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, text=f"{header}\n")),
         base_url=client.base_url,
     )
     try:
-        rows = await client.all_bom_rows(materialCode="PN-1")
+        with pytest.raises(DataGatewayError) as error:
+            await client.all_bom_rows(materialCode="PN-1", require_bwart=True)
     finally:
         await client.close()
 
-    assert rows == [{"id": "bom-1", "GSTRS": "2026-09-20"}]
-    assert calls == ["/api/views/ZSGV_ZSD124"]
-    assert captured["params"] == {
-        "page": 1,
-        "pageSize": 100,
-        "materialCode": "PN-1",
-        "timeField": "planned",
-    }
+    assert error.value.code == "DATA_GATEWAY_BAD_RESPONSE"
+    client.all_pages.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_bom_stream_falls_back_when_required_bwart_values_are_empty():
+async def test_bom_stream_accepts_empty_result_with_required_columns():
     client = DataGatewayClient("http://gateway.test", timeout=2)
-    captured: dict[str, object] = {}
-
-    async def all_pages(method: str, path: str, **kwargs: object):
-        captured.update({"method": method, "path": path, **kwargs})
-        return [{"id": "bom-1", "GSTRS": "2026-10-10", "BWART": "261", "MENGE_A": "607"}]
-
-    client.all_pages = all_pages  # type: ignore[method-assign]
+    client.all_pages = AsyncMock()  # type: ignore[method-assign]
     client._client = httpx.AsyncClient(
         transport=httpx.MockTransport(
-            lambda _request: httpx.Response(
-                200, text="id\tGSTRS\tBWART\nstream-1\t20261010\t\n"
-            )
+            lambda _request: httpx.Response(200, text="id\tGSTRS\tBWART\n")
         ),
         base_url=client.base_url,
     )
     try:
-        rows = await client.all_bom_rows(
-            materialCode="PN-1",
-            dateFrom="2026-10-10",
-            dateTo="2026-10-16",
-            require_bwart=True,
-        )
+        assert await client.all_bom_rows(salesOrder="XNC2634600", require_bwart=True) == []
     finally:
         await client.close()
-
-    assert rows[0]["BWART"] == "261"
-    assert captured == {
-        "method": "GET",
-        "path": "/api/views/ZSGV_ZSD124",
-        "filters": {
-            "materialCode": "PN-1",
-            "dateFrom": "2026-10-10",
-            "dateTo": "2026-10-16",
-            "timeField": "planned",
-        },
-        "max_rows": 1_000_000,
-    }
+    client.all_pages.assert_not_awaited()
 
 
 @pytest.mark.asyncio

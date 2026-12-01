@@ -772,6 +772,7 @@ class DataGatewayClient:
             )
         cache_key = (
             "/api/views/ZSGV_ZSD124/stream",
+            require_bwart,
             tuple(sorted((str(key), str(value)) for key, value in filters.items() if value)),
         )
         now = time.monotonic()
@@ -822,24 +823,11 @@ class DataGatewayClient:
                 code="DATA_GATEWAY_UNAVAILABLE",
                 retryable=True,
             ) from exc
-        # Older gateway deployments expose GSTRS in the paginated BOM view
-        # but not in the low-overhead stream. LRR cannot calculate its month
-        # denominator without that field, so transparently use the complete
-        # view until the stream deployment is upgraded. Keep the date meaning
-        # explicit because the paginated view has more than one date column.
-        if "GSTRS" not in fields:
-            return await self.all_pages(
-                "GET",
-                "/api/views/ZSGV_ZSD124",
-                filters={**filters, "timeField": "planned"},
-                max_rows=max_rows,
-            )
-        if require_bwart and not any(str(row.get("BWART") or "").strip() for row in rows):
-            return await self.all_pages(
-                "GET",
-                "/api/views/ZSGV_ZSD124",
-                filters={**filters, "timeField": "planned"},
-                max_rows=max_rows,
+        required_fields = {"GSTRS", "BWART"} if require_bwart else {"GSTRS"}
+        if not required_fields.issubset(fields):
+            raise DataGatewayError(
+                "生产数据源 BOM 流缺少必需字段",
+                code="DATA_GATEWAY_BAD_RESPONSE",
             )
         if len(rows) == BOM_STREAM_MAX_ROWS:
             try:
@@ -857,6 +845,7 @@ class DataGatewayClient:
                     async with semaphore:
                         return await self.all_bom_rows(
                             max_rows=max_rows,
+                            require_bwart=require_bwart,
                             **{
                                 **filters,
                                 "dateFrom": day.isoformat(),

@@ -40,14 +40,14 @@ from app.services.lrr_normalization import (
     normalize_production_order,
     normalize_sales_order,
 )
-from app.services.pn_order_filter import is_excluded_order
-from app.services.rty_shared import REPAIR_DISPLAY_FIELDS
+from app.services.pn_order_filter import is_excluded_order, reversed_orders
+from app.services.rty_shared import REPAIR_DISPLAY_FIELDS, normalize_order
 
 router = APIRouter(dependencies=[Depends(dashboard_dependency("lrr"))])
 LRR_SOURCE_FAULT_FIELDS = REPAIR_DISPLAY_FIELDS
 MAX_LRR_DATE_RANGE_DAYS = 366
 MAX_LRR_UNFILTERED_MONTHS = 2
-LRR_SCOPE_FILTER_MESSAGE = "查询周期超过 2 个月，请至少增加物料号、机型、基地或客户 ID 筛选条件"
+LRR_SCOPE_FILTER_MESSAGE = "查询周期超过 2 个月，请至少增加物料号、机型、基地、客户 ID、SN 或订单筛选条件"
 LRR_BOM_SCOPE_MESSAGE = "LRR 查询必须包含计划日期范围或物料 PN，未限定范围的查询已禁用"
 
 
@@ -121,6 +121,7 @@ def _has_lrr_scope_filter(
     product_models: list[str] | None,
     bases: list[str] | None,
     customer_ids: list[str] | None,
+    *order_filters: list[str] | None,
 ) -> bool:
     return any(
         (
@@ -128,6 +129,7 @@ def _has_lrr_scope_filter(
             any(str(value).strip() for value in product_models or []),
             any(str(value).strip() for value in bases or []),
             any(str(value or "").strip() for value in customer_ids or []),
+            any(advanced_filters.values(values) for values in order_filters),
         )
     )
 
@@ -613,12 +615,33 @@ def _has_filter_criteria(query: LRRListQuery) -> bool:
     )
 
 
-async def _advanced_bom(bom: list[dict[str, Any]], serial_numbers: tuple[str, ...], production_orders: tuple[str, ...], sales_orders: tuple[str, ...], date_from: str, date_to: str) -> list[dict[str, Any]]:
-    production_values = {advanced_filters.normalize_order(value) for value in advanced_filters.values(production_orders)}
-    sales_values = {advanced_filters.normalize_sales_order(value) for value in advanced_filters.values(sales_orders)}
-    serial_values = advanced_filters.values(serial_numbers)
-    sn_orders = await advanced_filters.orders_for_sns(serial_values, date_from, date_to) if serial_values else None
-    return [row for row in bom if advanced_filters.order_matches(row.get("AUFNR_1"), row.get("VBELN_EX"), production_values, sales_values) and (sn_orders is None or advanced_filters.normalize_order(row.get("AUFNR_1")) in sn_orders)]
+async def _load_filtered_bom(
+    serial_numbers: tuple[str, ...],
+    production_orders: tuple[str, ...],
+    sales_orders: tuple[str, ...],
+    *,
+    planned_date_from: str | None,
+    planned_date_to: str | None,
+    **filters: Any,
+) -> list[dict[str, Any]]:
+    production = {normalize_order(value) for value in advanced_filters.values(production_orders)}
+    if current_base_permissions() == ():
+        return []
+    sns = advanced_filters.values(serial_numbers)
+    if sns:
+        sn_orders = await advanced_filters.orders_for_sns(
+            sns, planned_date_from or "", planned_date_to or ""
+        )
+        production = production & sn_orders if production else sn_orders
+        if not production:
+            return []
+    return await lrr_gateway.load_bom(
+        production_order=",".join(sorted(production)) or None,
+        sales_order=",".join(sorted(advanced_filters.values(sales_orders))) or None,
+        planned_date_from=planned_date_from,
+        planned_date_to=planned_date_to,
+        **filters,
+    )
 
 
 def _advanced_faults(faults: list[dict[str, Any]], serial_numbers: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -655,14 +678,17 @@ def _serialize_filtered_order(row: dict[str, Any], reasons: list[str]) -> LRRFil
         quantity=float(quantity) if quantity.is_finite() else None,
         orderStatus=str(row.get("_order_status") or ""),
         orderType=str(row.get("_order_type") or ""),
-        reversalFlag=str(row.get("_cxflg") or row.get("CXFLG") or ""),
+        reversalFlag=str(row.get("CXFLG") or ""),
         exclusionReasons=reasons,
     )
 
 
 async def _load(query: LRRListQuery) -> LRRListResponse:
     started = perf_counter()
-    bom = await lrr_gateway.load_bom(
+    bom = await _load_filtered_bom(
+        query.serial_numbers,
+        query.production_orders,
+        query.sales_orders,
         material_number=query.material_number,
         product_models=[*query.product_models, *([query.product_model] if query.product_model else [])],
         bases=[*query.bases, *([query.base] if query.base else [])],
@@ -674,7 +700,6 @@ async def _load(query: LRRListQuery) -> LRRListResponse:
         planned_date_from=query.planned_date_from,
         planned_date_to=query.planned_date_to,
     )
-    bom = await _advanced_bom(bom, query.serial_numbers, query.production_orders, query.sales_orders, query.planned_date_from or "", query.planned_date_to or "")
     usage_rows = aggregate_lrr(bom, [], include_details=False)[0]
     if _has_filter_criteria(query) or _requires_full_fault_sort(query):
         faults = await lrr_gateway.load_faults(
@@ -771,7 +796,9 @@ async def get_lrr_list(
     _require_bounded_bom_scope(materialNumber, plannedDateFrom, plannedDateTo)
     if not plannedDateFrom and not plannedDateTo:
         plannedDateTo = _today_in_china()
-    has_scope_filter = _has_lrr_scope_filter(materialNumber, productModel, base, customerId)
+    has_scope_filter = _has_lrr_scope_filter(
+        materialNumber, productModel, base, customerId, serialNumbers, productionOrders, salesOrders
+    )
     _validate_lrr_date_range(
         plannedDateFrom,
         plannedDateTo,
@@ -839,14 +866,19 @@ async def get_lrr_filtered_orders(
     _require_bounded_bom_scope(materialNumber, plannedDateFrom, plannedDateTo)
     if not plannedDateFrom and not plannedDateTo:
         plannedDateTo = _today_in_china()
-    has_scope_filter = _has_lrr_scope_filter(materialNumber, productModel, base, customerId)
+    has_scope_filter = _has_lrr_scope_filter(
+        materialNumber, productModel, base, customerId, serialNumbers, productionOrders, salesOrders
+    )
     _validate_lrr_date_range(
         plannedDateFrom,
         plannedDateTo,
         "计划日期",
         require_scope_filter=not has_scope_filter,
     )
-    bom = await lrr_gateway.load_bom(
+    bom = await _load_filtered_bom(
+        tuple(serialNumbers or []),
+        tuple(productionOrders or []),
+        tuple(salesOrders or []),
         material_number=materialNumber,
         product_models=productModel,
         bases=base,
@@ -859,14 +891,6 @@ async def get_lrr_filtered_orders(
         planned_date_from=plannedDateFrom,
         planned_date_to=plannedDateTo,
     )
-    bom = await _advanced_bom(
-        bom,
-        tuple(serialNumbers or []),
-        tuple(productionOrders or []),
-        tuple(salesOrders or []),
-        plannedDateFrom or "",
-        plannedDateTo or "",
-    )
     items = []
     for row in bom:
         reasons = _filtered_order_reasons(row)
@@ -875,6 +899,11 @@ async def get_lrr_filtered_orders(
     items.sort(key=lambda item: (item.plannedDate, item.productionOrder, item.materialNumber), reverse=True)
     start = (page - 1) * limit
     page_items = items[start : start + limit]
+    if page_items:
+        reversed_values = await reversed_orders({item.productionOrder for item in page_items})
+        for item in page_items:
+            if normalize_order(item.productionOrder) in reversed_values:
+                item.reversalFlag = "X"
     return LRRFilteredOrdersResponse(
         items=page_items,
         total=len(items),
@@ -912,7 +941,9 @@ async def get_lrr_fault_details(
     _require_bounded_bom_scope(materialNumber, plannedDateFrom, plannedDateTo)
     if not plannedDateFrom and not plannedDateTo:
         plannedDateTo = _today_in_china()
-    has_scope_filter = _has_lrr_scope_filter(materialNumber, productModel, base, customerId)
+    has_scope_filter = _has_lrr_scope_filter(
+        materialNumber, productModel, base, customerId, serialNumbers, productionOrders, salesOrders
+    )
     _validate_lrr_date_range(
         plannedDateFrom,
         plannedDateTo,
@@ -925,7 +956,10 @@ async def get_lrr_fault_details(
         "故障日期",
         require_scope_filter=not has_scope_filter,
     )
-    bom = await lrr_gateway.load_bom(
+    bom = await _load_filtered_bom(
+        tuple(serialNumbers or []),
+        tuple(productionOrders or []),
+        tuple(salesOrders or []),
         material_number=materialNumber,
         product_models=productModel,
         bases=base,
@@ -938,7 +972,6 @@ async def get_lrr_fault_details(
         planned_date_from=plannedDateFrom,
         planned_date_to=plannedDateTo,
     )
-    bom = await _advanced_bom(bom, tuple(serialNumbers or []), tuple(productionOrders or []), tuple(salesOrders or []), plannedDateFrom or "", plannedDateTo or "")
     faults = await lrr_gateway.load_faults(
         production_orders={str(row.get("AUFNR_1") or "") for row in bom},
         sales_orders={str(row.get("VBELN_EX") or "") for row in bom},
@@ -985,7 +1018,9 @@ async def get_lrr_usage_details(
     _require_bounded_bom_scope(materialNumber, plannedDateFrom, plannedDateTo)
     if not plannedDateFrom and not plannedDateTo:
         plannedDateTo = _today_in_china()
-    has_scope_filter = _has_lrr_scope_filter(materialNumber, productModel, base, customerId)
+    has_scope_filter = _has_lrr_scope_filter(
+        materialNumber, productModel, base, customerId, serialNumbers, productionOrders, salesOrders
+    )
     _validate_lrr_date_range(
         plannedDateFrom,
         plannedDateTo,
@@ -998,7 +1033,10 @@ async def get_lrr_usage_details(
         "故障日期",
         require_scope_filter=not has_scope_filter,
     )
-    bom = await lrr_gateway.load_bom(
+    bom = await _load_filtered_bom(
+        tuple(serialNumbers or []),
+        tuple(productionOrders or []),
+        tuple(salesOrders or []),
         material_number=materialNumber,
         product_models=productModel,
         bases=base,
@@ -1010,13 +1048,5 @@ async def get_lrr_usage_details(
         month=month,
         planned_date_from=plannedDateFrom,
         planned_date_to=plannedDateTo,
-    )
-    bom = await _advanced_bom(
-        bom,
-        tuple(serialNumbers or []),
-        tuple(productionOrders or []),
-        tuple(salesOrders or []),
-        plannedDateFrom or "",
-        plannedDateTo or "",
     )
     return _usage_by_order(bom, materialNumber, month)

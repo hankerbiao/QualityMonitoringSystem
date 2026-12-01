@@ -144,14 +144,17 @@ export default function LRRFilters({ filters, onSearch, onReset }: Props) {
   useEffect(() => { void loadOptions(); }, [loadOptions]);
 
   const normalizedValue = (value: LRRFilters[typeof FILTER_FIELDS[number]]) => Array.isArray(value) ? value.join('\u0000') : value || '';
-  const hasActive = FILTER_FIELDS.some((key) => Boolean(normalizedValue(draft[key]))) || Object.values(advancedQuery(advanced)).some(Boolean);
+  const advancedFilters = advancedQuery(advanced);
+  const hasAdvancedFilters = Object.keys(advancedFilters).length > 0;
+  const hasActive = FILTER_FIELDS.some((key) => Boolean(normalizedValue(draft[key]))) || hasAdvancedFilters;
   const activeCount = FILTER_FIELDS.filter((key) => Boolean(normalizedValue(draft[key]))).length;
   const hasPendingChanges = FILTER_FIELDS.some((key) => normalizedValue(draft[key]) !== normalizedValue(filters[key]));
   const hasScopeFilter = Boolean(
     draft.materialNumber?.trim()
     || draft.productModels?.some((value) => value.trim())
     || draft.bases?.some((value) => value.trim())
-    || draft.customerIds?.some((value) => value.trim()),
+    || draft.customerIds?.some((value) => value.trim())
+    || hasAdvancedFilters,
   );
   const bomScopeWarning = hasActive
     && !draft.materialNumber?.trim()
@@ -161,14 +164,14 @@ export default function LRRFilters({ filters, onSearch, onReset }: Props) {
     : '';
   const scopeFilterWarning = exceedsTwoCalendarMonths(draft.plannedDateFrom, draft.plannedDateTo)
     && !hasScopeFilter
-    ? '查询周期超过 2 个月，请至少增加物料号、机型、基地或客户 ID 筛选条件'
+    ? '查询周期超过 2 个月，请至少增加物料号、机型、基地、客户 ID、SN 或订单筛选条件'
     : '';
   const inputClass = 'h-10 min-w-0 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100';
   const setFilter = <K extends keyof LRRFilters>(key: K, value: LRRFilters[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (scopeFilterWarning || bomScopeWarning) return;
-    const next = { ...draft, serialNumbers: undefined, productionOrders: undefined, salesOrders: undefined, ...advancedQuery(advanced), materialNumber: draft.materialNumber?.trim() || null };
+    const next = { ...draft, serialNumbers: undefined, productionOrders: undefined, salesOrders: undefined, ...advancedFilters, materialNumber: draft.materialNumber?.trim() || null };
     setDraft(next);
     onSearch(next);
   };

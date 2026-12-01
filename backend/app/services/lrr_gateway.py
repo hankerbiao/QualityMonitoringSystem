@@ -23,7 +23,7 @@ from app.services.lrr_normalization import (
     normalize_sales_order,
     source_data,
 )
-from app.services.pn_order_filter import is_excluded_order, normalize_order, reversed_orders
+from app.services.pn_order_filter import is_excluded_order
 from app.services.rty_shared import REPAIR_DISPLAY_FIELDS, order_variants
 
 MAX_BATCH_ORDER_FILTERS = 200
@@ -129,17 +129,12 @@ async def load_bom(
     month: str | None = None,
     planned_date_from: str | None = None,
     planned_date_to: str | None = None,
-    order_keyword: str | None = None,
 ) -> list[dict[str, Any]]:
     if current_base_permissions() == ():
         return []
-    # Some deployed gateway versions do not apply productionOrder/salesOrder
-    # filters on HANA views. Use its indexed keyword search for recall and
-    # retain exact order matching below for compatibility with both versions.
-    search_terms = _split_values(order_keyword)
-    search_terms.extend(_split_values(production_order))
-    search_terms.extend(_split_values(sales_order))
-    search_terms = list(dict.fromkeys(search_terms))
+    production_values = {normalize_production_order(value) for value in _split_values(production_order)}
+    sales_values = {normalize_sales_order(value) for value in _split_values(sales_order)} - {""}
+    has_order_filter = bool(production_values or sales_values)
     date_start, date_end = date_from or planned_date_from or "", date_to or planned_date_to or ""
     requested_month = month_from_date(month)
     requested_date_from = compact_date(planned_date_from)
@@ -150,7 +145,6 @@ async def load_bom(
         "timeField": "planned",
         "materialCode": _norm_material_number(material_number),
     }
-    raw_rows: list[dict[str, Any]] = []
 
     async def read_bom(**filters: str) -> list[dict[str, Any]]:
         try:
@@ -177,9 +171,8 @@ async def load_bom(
     # requests keep each source scan narrow and run concurrently. Restrict
     # this optimization to short PN-scoped ranges so broad model queries do
     # not turn into hundreds of gateway requests.
-    terms = search_terms or [""]
     daily_dates: list[date] = []
-    if material_number and date_start and date_end:
+    if not has_order_filter and material_number and date_start and date_end:
         try:
             start = date.fromisoformat(date_start)
             end = date.fromisoformat(date_end)
@@ -190,69 +183,44 @@ async def load_bom(
             if span_days <= MATERIAL_DAILY_SPLIT_MAX_DAYS:
                 daily_dates = [start + timedelta(days=index) for index in range(span_days)]
 
+    windows = [(date_start, date_end)]
+    concurrency = 4
     if daily_dates:
-        semaphore = asyncio.Semaphore(16)
-
-        async def read_day(day: date, term: str) -> list[dict[str, Any]]:
-            async with semaphore:
-                return await read_bom(
-                    **{
-                        **base_filters,
-                        "dateFrom": day.isoformat(),
-                        "dateTo": day.isoformat(),
-                        "keyword": term,
-                    }
-                )
-
-        requests = [read_day(day, term) for term in terms for day in daily_dates]
-    elif date_start and date_end:
+        windows = [(day.isoformat(), day.isoformat()) for day in daily_dates]
+        concurrency = 16
+    elif not has_order_filter and date_start and date_end:
         try:
             start = date.fromisoformat(date_start)
             end = date.fromisoformat(date_end)
         except ValueError:
             start = end = None
         if start and end and (end - start).days + 1 > MATERIAL_DAILY_SPLIT_MAX_DAYS:
-            month_windows: list[tuple[date, date]] = []
+            windows = []
             cursor = start.replace(day=1)
             while cursor <= end:
                 month_end = cursor.replace(day=calendar.monthrange(cursor.year, cursor.month)[1])
-                month_windows.append((max(start, cursor), min(end, month_end)))
-                cursor = (month_end + timedelta(days=1)).replace(day=1)
+                windows.append((max(start, cursor).isoformat(), min(end, month_end).isoformat()))
+                cursor = month_end + timedelta(days=1)
 
-            semaphore = asyncio.Semaphore(4)
+    semaphore = asyncio.Semaphore(concurrency)
 
-            async def read_month(window_start: date, window_end: date, term: str) -> list[dict[str, Any]]:
-                async with semaphore:
-                    return await read_bom(
-                        **{
-                            **base_filters,
-                            "dateFrom": window_start.isoformat(),
-                            "dateTo": window_end.isoformat(),
-                            "keyword": term,
-                        }
-                    )
+    order_filters = [
+        {
+            **({"productionOrder": ",".join(production)} if production else {}),
+            **({"salesOrder": ",".join(sales)} if sales else {}),
+        }
+        for production in (_chunked(sorted(production_values), MAX_BATCH_ORDER_FILTERS) or [[]])
+        for sales in (_chunked(sorted(sales_values), MAX_BATCH_ORDER_FILTERS) or [[]])
+    ]
 
-            requests = [
-                read_month(window_start, window_end, term)
-                for term in terms
-                for window_start, window_end in month_windows
-            ]
-        else:
-            requests = [
-                read_bom(
-                    **{**base_filters, "dateFrom": date_start, "dateTo": date_end, "keyword": term},
-                )
-                for term in terms
-            ]
-    else:
-        requests = [
-            read_bom(
-                **{**base_filters, "dateFrom": date_start, "dateTo": date_end, "keyword": term},
-            )
-            for term in terms
-        ]
+    async def read_window(start: str, end: str, orders: dict[str, str]) -> list[dict[str, Any]]:
+        async with semaphore:
+            return await read_bom(**{**base_filters, **orders, "dateFrom": start, "dateTo": end})
+
     bom_stream_started_at = perf_counter()
-    batches = await asyncio.gather(*requests)
+    batches = await asyncio.gather(*(
+        read_window(start, end, orders) for start, end in windows for orders in order_filters
+    ))
     bom_stream_ms = (perf_counter() - bom_stream_started_at) * 1000
     raw_rows = [item for batch in batches for item in batch]
 
@@ -294,11 +262,6 @@ async def load_bom(
             if batch_occurrences[fingerprint] > anonymous_occurrences.get(fingerprint, 0):
                 anonymous_occurrences[fingerprint] = batch_occurrences[fingerprint]
                 rows.append(normalized)
-    order_keywords = [value.lower() for value in _split_values(order_keyword)]
-    production_values = {
-        normalize_production_order(value) for value in _split_values(production_order)
-    }
-    sales_values = {normalize_sales_order(value) for value in _split_values(sales_order)}
     for row in rows:
         production = normalize_production_order(row.get("AUFNR_1"))
         sales = str(row.get("VBELN_EX") or "").strip()
@@ -314,10 +277,6 @@ async def load_bom(
         if requested_date_from and (not planned_date or planned_date < requested_date_from):
             row["_skip"] = True
         if requested_date_to and (not planned_date or planned_date > requested_date_to):
-            row["_skip"] = True
-        if order_keywords and not any(
-            keyword in f"{production} {sales}".lower() for keyword in order_keywords
-        ):
             row["_skip"] = True
     rows = [row for row in rows if not row.get("_skip")]
     if not rows:
@@ -337,80 +296,58 @@ async def load_bom(
         or order_types
         or current_base_permissions() is not None
     )
+    selected_customer_ids = set(customer_ids)
+    include_empty_customer = "__NO_CUSTOMER_ID__" in selected_customer_ids
+    selected_customer_ids.discard("__NO_CUSTOMER_ID__")
+    order_numbers = {row["AUFNR_1"] for row in rows} - {""}
+
+    async def orders_by_number(numbers: set[str], **filters: str) -> list[dict[str, Any]]:
+        async def fetch(chunk: list[str]) -> list[dict[str, Any]]:
+            async with semaphore:
+                return await data_gateway.all_orders(productionOrder=",".join(chunk), **filters)
+
+        batches = await asyncio.gather(*(fetch(chunk) for chunk in _chunked(sorted(numbers), MAX_BATCH_ORDER_FILTERS)))
+        return [item for batch in batches for item in batch]
+
     metadata_started_at = perf_counter()
+    metadata: dict[str, tuple[str, str, str, str, str, Any]] = {}
+
+    def add_order(item: dict[str, Any], *, keep_existing: bool = False) -> None:
+        key = normalize_production_order(item.get("aufnr"))
+        if key not in order_numbers or (keep_existing and key in metadata):
+            return
+        order_data = source_data(item)
+        planned_quantity = item.get("orderQuantity")
+        if planned_quantity is None or not str(planned_quantity).strip():
+            planned_quantity = order_data.get("GAMNG")
+        metadata[key] = (
+            str(item.get("inventoryLocation", "")).strip(),
+            str(item.get("customerId", "")).strip(),
+            str(item.get("productionModel", "")).strip(),
+            str(order_data.get("AUART") or item.get("AUART") or "").strip(),
+            str(order_data.get("ZSTAT") or item.get("ZSTAT") or "").strip(),
+            planned_quantity,
+        )
+
     if needs_metadata:
-        metadata_filters: dict[str, str] = {}
-        if date_start:
-            metadata_filters["dateFrom"] = date_start
-        if date_end:
-            metadata_filters["dateTo"] = date_end
-        selected_customer_ids = set(customer_ids)
-        include_empty_customer = "__NO_CUSTOMER_ID__" in selected_customer_ids
-        selected_customer_ids.discard("__NO_CUSTOMER_ID__")
+        metadata_filters = {key: value for key, value in (("dateFrom", date_start), ("dateTo", date_end)) if value}
         if selected_customer_ids and not include_empty_customer:
             metadata_filters["customer"] = ",".join(sorted(selected_customer_ids))
-        orders = await data_gateway.all_orders(**metadata_filters)
-    else:
-        orders = []
+        if has_order_filter:
+            orders = await orders_by_number(order_numbers, **metadata_filters)
+        else:
+            orders = await data_gateway.all_orders(**metadata_filters)
+        for item in orders:
+            add_order(item)
+        if verify_order_exists:
+            for item in await orders_by_number(order_numbers - metadata.keys()):
+                add_order(item, keep_existing=True)
     metadata_load_ms = (perf_counter() - metadata_started_at) * 1000
-    metadata: dict[str, tuple[str, str, str, str, str, Any]] = {}
     allowed_bases = set(bases or [])
     allowed_models = set(product_models or [])
-    for item in orders:
-        key = normalize_production_order(item.get("aufnr"))
-        if key:
-            order_data = source_data(item)
-            planned_quantity = item.get("orderQuantity")
-            if planned_quantity is None or not str(planned_quantity).strip():
-                planned_quantity = order_data.get("GAMNG")
-            metadata[key] = (
-                str(item.get("inventoryLocation", "")).strip(),
-                str(item.get("customerId", "")).strip(),
-                str(item.get("productionModel", "")).strip(),
-                str(order_data.get("AUART") or item.get("AUART") or "").strip(),
-                str(order_data.get("ZSTAT") or item.get("ZSTAT") or "").strip(),
-                planned_quantity,
-            )
-    if verify_order_exists:
-        missing_orders = {
-            normalize_production_order(row.get("AUFNR_1")) for row in rows
-        } - metadata.keys() - {""}
-        semaphore = asyncio.Semaphore(8)
-
-        async def find_order(number: str) -> list[dict[str, Any]]:
-            async with semaphore:
-                return await data_gateway.all_orders(productionOrder=number)
-
-        for number, matches in zip(
-            sorted(missing_orders),
-            await asyncio.gather(*(find_order(number) for number in sorted(missing_orders))),
-            strict=True,
-        ):
-            for item in matches:
-                if normalize_production_order(item.get("aufnr")) != number:
-                    continue
-                order_data = source_data(item)
-                planned_quantity = item.get("orderQuantity")
-                if planned_quantity is None or not str(planned_quantity).strip():
-                    planned_quantity = order_data.get("GAMNG")
-                metadata[number] = (
-                    str(item.get("inventoryLocation", "")).strip(),
-                    str(item.get("customerId", "")).strip(),
-                    str(item.get("productionModel", "")).strip(),
-                    str(order_data.get("AUART") or item.get("AUART") or "").strip(),
-                    str(order_data.get("ZSTAT") or item.get("ZSTAT") or "").strip(),
-                    planned_quantity,
-                )
-                break
-    reversed_values = (
-        await reversed_orders({row.get("AUFNR_1", "") for row in rows})
-        if (include_order_metadata or exclude_rty_orders)
-        else set()
-    )
     result = []
     for row in rows:
         production_order = normalize_production_order(row.get("AUFNR_1"))
-        normalized_order = normalize_order(production_order)
         metadata_values = metadata.get(production_order)
         row["_order_missing"] = verify_order_exists and metadata_values is None
         if row["_order_missing"] and exclude_rty_orders:
@@ -438,8 +375,7 @@ async def load_bom(
             continue
         if order_types and order_type not in order_types:
             continue
-        row["_cxflg"] = "X" if normalized_order in reversed_values else str(row.get("CXFLG") or "").strip().upper()
-        if exclude_rty_orders and is_excluded_order(order_status, order_type, row["_cxflg"]):
+        if exclude_rty_orders and is_excluded_order(order_status, order_type):
             continue
         row["_base"] = str(row.get("LGORT") or base_value).strip()
         row["_customer_id"] = customer

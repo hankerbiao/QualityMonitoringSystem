@@ -56,12 +56,13 @@ async def test_station_multi_value_filters_match_and_keep_order_quantity(monkeyp
 
 @pytest.mark.asyncio
 async def test_lrr_filters_orders_and_sn_with_independent_cache_keys(monkeypatch):
-    bom = [{"AUFNR_1": "1", "VBELN_EX": "S1"}, {"AUFNR_1": "2", "VBELN_EX": "S2"}]
-    monkeypatch.setattr(advanced_filters, "orders_for_sns", AsyncMock(return_value={"1", "2"}))
-    result = await lrr._advanced_bom(
-        bom, ("SN1", "SN2"), ("1", "2"), ("S1",), "2026-01-01", "2026-01-31"
-    )
-    assert result == [bom[0]]
+    load_bom = AsyncMock(return_value=[])
+    monkeypatch.setattr(lrr.lrr_gateway, "load_bom", load_bom)
+    monkeypatch.setattr(advanced_filters, "orders_for_sns", AsyncMock(return_value={"1", "3"}))
+    dates = {"planned_date_from": "2026-01-01", "planned_date_to": "2026-01-31"}
+    await lrr._load_filtered_bom(("SN1", "SN2"), ("0001", "2"), ("S1",), **dates)
+    assert await lrr._load_filtered_bom(("SN1",), ("2",), ("S1",), **dates) == []
+    load_bom.assert_awaited_once_with(production_order="1", sales_order="S1", **dates)
     assert lrr._advanced_faults([{"PCODE": "SN1"}, {"PCODE": "SN3"}], ("SN1", "SN2")) == [
         {"PCODE": "SN1"}
     ]
