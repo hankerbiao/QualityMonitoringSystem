@@ -10,8 +10,9 @@ const presets = [
 ] as const;
 
 type Days = typeof presets[number]['days'];
-export type HumitureTimeRange = { days: Days } | ReportTimeCriteria;
-export const DEFAULT_HUMITURE_RANGE = { allTime: true } as const;
+export type HumitureTimeRange = { today: true } | { days: Days } | ReportTimeCriteria;
+export const DEFAULT_HUMITURE_RANGE = { today: true } as const;
+const ALL_TIME_RANGE = { allTime: true } as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -28,15 +29,22 @@ function recentRange(days: Days) {
   };
 }
 
+function todayRange() {
+  const timeEnd = dateTime.format(Date.now()).replace(' ', 'T');
+  return { timeStart: timeEnd.slice(0, 10) + 'T00:00:00', timeEnd };
+}
+
 export function resolveHumitureRange(value: HumitureTimeRange): ReportTimeCriteria {
+  if ('today' in value) return todayRange();
   return 'days' in value ? recentRange(value.days) : value;
 }
 
 const fieldClass = 'h-9 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600';
+const shortcutClass = 'rounded-md border border-slate-200 px-1.5 py-2 text-xs hover:border-blue-300 hover:bg-blue-50 aria-pressed:border-blue-400 aria-pressed:bg-blue-50 aria-pressed:text-blue-800';
 
 function rangeDraft(value: HumitureTimeRange) {
   const range = resolveHumitureRange(value);
-  const { timeStart, timeEnd } = 'allTime' in range ? recentRange(1) : range;
+  const { timeStart, timeEnd } = 'allTime' in range ? todayRange() : range;
   return {
     startDay: timeStart.slice(0, 10),
     endDay: timeEnd.slice(0, 10),
@@ -70,7 +78,7 @@ export function HumitureTimeRangePicker({ value, onChange }: {
   monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
   const monthLabel = firstDay.getUTCFullYear() + ' 年 ' + (firstDay.getUTCMonth() + 1) + ' 月';
   const [error, setError] = useState('');
-  const summary = 'allTime' in value ? '全部时间' : 'days' in value
+  const summary = 'today' in value ? '今日' : 'allTime' in value ? '全部时间' : 'days' in value
     ? presets.find((preset) => preset.days === value.days)?.label
     : value.timeStart.replace('T', ' ') + ' 至 ' + value.timeEnd.replace('T', ' ');
 
@@ -174,19 +182,22 @@ export function HumitureTimeRangePicker({ value, onChange }: {
       </button>
       {open && (
         <div id={id} role="group" aria-label="选择时间范围" className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-9rem)] w-[calc(100vw-3.25rem)] max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-6">
             <button type="button" onClick={() => commit(DEFAULT_HUMITURE_RANGE)}
-              aria-pressed={'allTime' in value}
-              className="col-span-2 rounded-md border border-slate-200 px-1.5 py-2 text-xs hover:border-blue-300 hover:bg-blue-50 aria-pressed:border-blue-400 aria-pressed:bg-blue-50 aria-pressed:text-blue-800 sm:col-span-1">
-              全部时间
+              aria-pressed={'today' in value} className={shortcutClass}>
+              今日
             </button>
             {presets.map((preset) => (
               <button key={preset.days} type="button" onClick={() => commit({ days: preset.days })}
                 aria-pressed={'days' in value && value.days === preset.days}
-                className="rounded-md border border-slate-200 px-1.5 py-2 text-xs hover:border-blue-300 hover:bg-blue-50 aria-pressed:border-blue-400 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">
+                className={shortcutClass}>
                 {preset.label}
               </button>
             ))}
+            <button type="button" onClick={() => commit(ALL_TIME_RANGE)}
+              aria-pressed={'allTime' in value} className={shortcutClass}>
+              全部时间
+            </button>
           </div>
           <div role="group" aria-label="选择开始和结束日期" className="mt-3 border-t border-slate-100 pt-2">
             <div className="flex items-center justify-between gap-2">
