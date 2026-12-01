@@ -3,6 +3,7 @@ import {
   BarChart3,
   Boxes,
   ChevronDown,
+  Factory,
   LayoutGrid,
   LogOut,
   Mail,
@@ -29,12 +30,14 @@ import appPackage from '../../package.json';
 
 type ModuleFilter = 'all' | 'quality' | 'repair-process' | 'field-quality' | 'tools' | 'management';
 
+const productionSiteLabel = '生产现场看板';
+
 const moduleFilters = [
   { id: 'all', label: '全部', icon: LayoutGrid },
   { id: 'quality', label: '质量看板', icon: BarChart3 },
   { id: 'repair-process', label: '维修过程质量', icon: Wrench },
   { id: 'field-quality', label: '交付与现网质量', icon: Boxes },
-  { id: 'tools', label: '关键工位影像追溯', icon: Wrench },
+  { id: 'tools', label: productionSiteLabel, icon: Factory },
   { id: 'management', label: '运营监控', icon: Settings2, adminOnly: true },
 ] as const;
 
@@ -304,8 +307,8 @@ export default function Home() {
             <div className="grid gap-9">
               <HomeSection
                 id="quality-tools"
-                title="关键工位影像追溯"
-                description="用于调查问题、追溯过程与定位原因。"
+                title={productionSiteLabel}
+                description="查看现场环境数据，追溯关键工位记录。"
                 modules={filteredToolModules}
               />
             </div>

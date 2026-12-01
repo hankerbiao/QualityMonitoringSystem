@@ -107,7 +107,7 @@ describe('home administrator settings access', () => {
     });
 
     const coreSection = await screen.findByRole('region', { name: '核心质量看板' });
-    const toolsSection = screen.getByRole('region', { name: '关键工位影像追溯' });
+    const toolsSection = screen.getByRole('region', { name: '生产现场看板' });
     expect(within(coreSection).getByRole('link', { name: /来料质量/ }).getAttribute('href')).toBe('/incoming-materials');
     expect(within(toolsSection).queryByText('来料质量')).toBeNull();
   });
