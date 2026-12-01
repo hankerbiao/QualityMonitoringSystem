@@ -142,9 +142,11 @@ export default function HumitureReportPage() {
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState('');
   const [statsAttempt, setStatsAttempt] = useState(0);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const exportController = useRef<AbortController | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+
+  useEffect(() => () => exportController.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -212,7 +214,6 @@ export default function HumitureReportPage() {
 
   const query = (next: ReportRequest) => {
     setResult(undefined);
-    setSelected(new Set());
     setError('');
     setExportError('');
     setLoading(true);
@@ -255,32 +256,45 @@ export default function HumitureReportPage() {
     if (request) query({ ...request, current: page, pageSize: size });
   };
 
-  const toggleRow = (id: string) => setSelected((selection) => {
-    const next = new Set(selection);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  });
-
   const exportRows = async () => {
+    if (!request || exportController.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
     setExporting(true);
     setExportError('');
     try {
-      const XLSX = await import('xlsx');
-      const records = rows.flatMap((row, index) => {
-        if (selected.size && !selected.has(row.id)) return [];
-        return [[startRow + index, ...exportColumns.map(([key]) => (
-          key === 'status' && row.status != null ? statuses.get(row.status)?.name ?? row.status : row[key]
-        ))]];
-      });
-      const sheet = XLSX.utils.aoa_to_sheet([['序号', ...exportColumns.map(([, label]) => label)], ...records]);
+      const [XLSX, data] = await Promise.all([
+        import('xlsx'),
+        humitureReportApi.getExportData({ ...request.criteria, status: request.status }, controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      if (!data.rows.length) {
+        setExportError('当前查询已无可导出的记录，请重新查询');
+        return;
+      }
       const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, sheet, '温湿度明细');
-      XLSX.writeFile(workbook, title + '.xlsx');
-    } catch {
-      setExportError('报表导出失败，请重试');
+      const header = ['序号', ...exportColumns.map(([, label]) => label)];
+      const rowsPerSheet = 1_048_575;
+      for (let offset = 0; offset < data.rows.length; offset += rowsPerSheet) {
+        const records = data.rows.slice(offset, offset + rowsPerSheet).map((row, index) => [
+          offset + index + 1,
+          ...exportColumns.map(([key]) => (
+            key === 'status' && row.status != null ? statuses.get(row.status)?.name ?? row.status : row[key]
+          )),
+        ]);
+        const sheet = XLSX.utils.aoa_to_sheet([header, ...records]);
+        const name = data.rows.length <= rowsPerSheet ? '温湿度明细' : '温湿度明细 ' + (offset / rowsPerSheet + 1);
+        XLSX.utils.book_append_sheet(workbook, sheet, name);
+      }
+      XLSX.writeFile(workbook, title + '.xlsx', { compression: true });
+    } catch (err) {
+      if (!controller.signal.aborted) setExportError(errorMessage(err, '报表导出失败，请重试'));
     } finally {
-      setExporting(false);
+      exportController.current = null;
+      if (!controller.signal.aborted) {
+        setExporting(false);
+        controller.abort();
+      }
     }
   };
 
@@ -364,10 +378,11 @@ export default function HumitureReportPage() {
                 <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-800">{statuses.get(Number(request.status))?.name}</span>
               )}
             </div>
-            <button type="button" onClick={() => void exportRows()} disabled={loading || exporting || !rows.length}
+            <button type="button" onClick={() => void exportRows()} disabled={loading || exporting || !result?.total}
+              title="导出当前查询条件下的全部记录"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-200 px-2.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">
-              <Download aria-hidden="true" className="size-4" />
-              {selected.size ? '导出所选' : '导出本页'}
+              {exporting ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Download aria-hidden="true" className="size-4" />}
+              {exporting ? '正在导出…' : '导出 Excel'}
             </button>
           </div>
           <div role="region" aria-label="设备记录表格" tabIndex={0}
@@ -375,12 +390,6 @@ export default function HumitureReportPage() {
             <table className="w-full min-w-[940px] whitespace-nowrap text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-100 text-xs text-slate-700">
                 <tr>
-                  <th scope="col" className="w-9 px-3 py-2">
-                    <input type="checkbox" aria-label="选择本页所有记录" className="accent-blue-700" disabled={loading || !rows.length}
-                      checked={Boolean(rows.length && rows.length === selected.size)}
-                      ref={(element) => { if (element) element.indeterminate = selected.size > 0 && selected.size < rows.length; }}
-                      onChange={(e) => setSelected(new Set(e.target.checked ? rows.map((row) => row.id) : []))} />
-                  </th>
                   {detailColumns.map((label) => <th scope="col" key={label} className="px-3 py-2 font-semibold">{label}</th>)}
                 </tr>
               </thead>
@@ -393,11 +402,7 @@ export default function HumitureReportPage() {
                   const site = lineParts.join(' / ');
                   const [day, time] = row.createTime.replace('T', ' ').split(' ', 2);
                   return (
-                    <tr key={row.id} className={selected.has(row.id) ? 'bg-blue-50' : 'hover:bg-slate-50'}>
-                      <td className={cellClass}>
-                        <input type="checkbox" aria-label={'选择第 ' + (startRow + index) + ' 条记录'}
-                          checked={selected.has(row.id)} disabled={loading} onChange={() => toggleRow(row.id)} className="accent-blue-700" />
-                      </td>
+                    <tr key={row.id} className="hover:bg-slate-50">
                       <td className={cellClass + ' tabular-nums text-slate-500'}>{startRow + index}</td>
                       <td className={cellClass}>
                         <div>{line || '—'}</div>
@@ -423,7 +428,7 @@ export default function HumitureReportPage() {
                   );
                 })}
                 {!rows.length && (
-                  <tr><td colSpan={detailColumns.length + 1} className="h-40 text-center text-slate-500">
+                  <tr><td colSpan={detailColumns.length} className="h-40 text-center text-slate-500">
                     {loading || (!options && !optionsError)
                       ? <><Loader2 className="mr-2 inline size-4 animate-spin" />加载中</>
                       : noBaseAccess ? '当前账号没有可查询的基地'

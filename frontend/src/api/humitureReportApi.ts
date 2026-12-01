@@ -16,8 +16,11 @@ export interface ReportFilters extends EquipmentFilters {
 export type ReportTimeCriteria = { timeStart: string; timeEnd: string } | { allTime: true };
 export type ReportCriteria = EquipmentFilters & ReportTimeCriteria;
 
-export type ReportQuery = ReportCriteria & {
+export type ReportExportQuery = ReportCriteria & {
   status: string;
+};
+
+export type ReportQuery = ReportExportQuery & {
   current: number;
   pageSize: number;
 };
@@ -87,6 +90,9 @@ export const humitureReportApi = {
   },
   getReport(query: ReportQuery, signal: AbortSignal) {
     return queryReport<ReportPage>('list', query, signal);
+  },
+  getExportData(query: ReportExportQuery, signal: AbortSignal) {
+    return queryReport<ReportPage>('export-data', query, signal);
   },
   getStats(query: ReportCriteria, signal: AbortSignal) {
     return queryReport<ReportStats>('stats', query, signal);

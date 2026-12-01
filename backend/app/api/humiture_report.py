@@ -16,6 +16,7 @@ from app.services.humiture_service import (
     ReportStats,
     get_filter_options,
     get_report,
+    get_report_export,
     get_report_stats,
 )
 
@@ -54,10 +55,13 @@ class ReportCriteria(BaseModel):
         return params
 
 
-class ReportQuery(ReportCriteria):
+class ReportFilterQuery(ReportCriteria):
+    status: int | None = Field(None, gt=0)
+
+
+class ReportQuery(ReportFilterQuery):
     current: int = Field(1, ge=1)
     pageSize: int = Field(10, ge=1, le=100)
-    status: int | None = Field(None, gt=0)
 
 
 @router.get("/filter-options", response_model=Response[FilterOptions])
@@ -70,6 +74,14 @@ async def list_options(response: FastAPIResponse):
 async def list_report(query: Annotated[ReportQuery, Depends()], response: FastAPIResponse):
     response.headers["Cache-Control"] = "private, no-store"
     return Response(success=True, data=await get_report(query.source_params()))
+
+
+@router.get("/export-data", response_model=Response[ReportPage])
+async def export_report_data(
+    query: Annotated[ReportFilterQuery, Depends()], response: FastAPIResponse
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return Response(success=True, data=await get_report_export(query.source_params()))
 
 
 @router.get("/stats", response_model=Response[ReportStats])

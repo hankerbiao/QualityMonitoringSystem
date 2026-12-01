@@ -22,6 +22,7 @@ REPORT_STATUSES = (1, 2, 3, 4, 5)
 ABNORMAL_STATUS = 2
 # The source requires both bounds, including for an unfiltered history query.
 SOURCE_HISTORY_BOUNDS = {"timeStart": "1970-01-01 00:00:00", "timeEnd": "2099-12-31 23:59:59"}
+EXPORT_PAGE_SIZE = 5_000
 
 ORGANIZATION_FILTERS = {
     "coreDeviceId": DEVICES,
@@ -265,10 +266,63 @@ async def get_report(params: dict) -> ReportPage:
     async with _client() as client:
         upstream_params, company = await _prepare_report(client, params)
         payload = await _read_report(client, upstream_params, company)
+    return _report_page(payload)
+
+
+def _report_page(payload: dict) -> ReportPage:
     try:
         return ReportPage(rows=payload["data"], total=payload["totalCount"])
     except ValidationError as exc:
         raise HTTPException(status_code=502, detail="温湿度报表格式异常") from exc
+
+
+async def get_report_export(params: dict) -> ReportPage:
+    async with _client() as client:
+        upstream_params, company = await _prepare_report(client, params)
+        upstream_params["pageSize"] = EXPORT_PAGE_SIZE
+
+        async def read_page(current: int) -> ReportPage:
+            payload = await _read_report(client, {**upstream_params, "current": current}, company)
+            return _report_page(payload)
+
+        first = await read_page(1)
+        total = first.total
+        rows: list[ReportRow] = []
+        record_ids: set[str] = set()
+
+        def append(page: ReportPage) -> None:
+            if page.total != total:
+                raise HTTPException(status_code=409, detail="导出期间记录数量发生变化，请重试")
+            for row in page.rows:
+                if row.id in record_ids:
+                    raise HTTPException(status_code=409, detail="导出期间记录顺序发生变化，请重试")
+                record_ids.add(row.id)
+                rows.append(row)
+
+        append(first)
+        if total > EXPORT_PAGE_SIZE and first.rows:
+            # Freeze the newest timestamp from the first page so fresh records
+            # do not move subsequent pages while exporting all time.
+            try:
+                latest = datetime.fromisoformat(first.rows[0].createTime)
+                end = datetime.fromisoformat(upstream_params["timeEnd"])
+                upstream_params["timeEnd"] = min(latest, end).isoformat(sep=" ", timespec="seconds")
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=502, detail="温湿度记录时间格式异常") from exc
+            last_page = (total + EXPORT_PAGE_SIZE - 1) // EXPORT_PAGE_SIZE
+            for start in range(2, last_page + 1, 2):
+                pages = await asyncio.gather(
+                    *(read_page(page) for page in range(start, min(start + 2, last_page + 1))),
+                    return_exceptions=True,
+                )
+                for page in pages:
+                    if isinstance(page, BaseException):
+                        raise page
+                    append(page)
+
+        if len(rows) != total:
+            raise HTTPException(status_code=502, detail="设备接口返回的导出记录不完整，请重试")
+        return ReportPage(rows=rows, total=total)
 
 
 def _trend_ranges(start: str, end: str) -> list[tuple[str, str]]:
