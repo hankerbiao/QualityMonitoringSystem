@@ -8,13 +8,14 @@ import LRRPage, { DetailModal } from './LRRPage';
 
 const xlsx = vi.hoisted(() => ({
   aoa_to_sheet: vi.fn((rows: unknown) => rows), book_new: vi.fn(() => ({})),
+  json_to_sheet: vi.fn((rows: unknown) => rows),
   book_append_sheet: vi.fn(), writeFile: vi.fn(),
 }));
 vi.mock('xlsx', () => ({ utils: xlsx, writeFile: xlsx.writeFile }));
 
 vi.mock('../api/lrrApi', () => ({
   clearLrrApiCache: vi.fn(),
-  lrrApi: { getOptions: vi.fn(), getLRRData: vi.fn(), getFaultDetails: vi.fn(), getAllLRRData: vi.fn() },
+  lrrApi: { getOptions: vi.fn(), getLRRData: vi.fn(), getFaultDetails: vi.fn(), getExport: vi.fn() },
 }));
 vi.mock('../components/shared/DashboardSwitcher', () => ({ DashboardSwitcher: () => null }));
 vi.mock('../components/shared/HelpTooltip', () => ({ HelpTooltip: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
@@ -84,6 +85,34 @@ it('sorts the filtered material results across pages and preserves draft filters
     1, 50, { ...originalFilters, materialNumber: '12345678', sortBy: 'lrrRate', sortDir: 'asc' }, expect.any(AbortSignal),
   );
   await waitFor(() => expect(screen.getByText(/第 1 \/ 2 页/)).toBeTruthy());
+});
+
+it('exports matching months from one request even when the displayed list is older', async () => {
+  vi.mocked(lrrApi.getOptions).mockResolvedValue({ materialNumbers: [], productModels: [], bases: [], customerIds: [] });
+  const january = { id: 'PN1:2026-01', month: '2026-01', materialNumber: 'PN1',
+    materialDescription: '部件', issuedQuantity: 10, faultCount: 1, lrrRate: 10 };
+  vi.mocked(lrrApi.getLRRData).mockResolvedValue({
+    items: [january], total: 1, page: 1, limit: 50, has_more: false,
+    summary: { materialCount: 1, issuedQuantity: 10, totalFaults: 1, overallLrr: 10 },
+  });
+  vi.mocked(lrrApi.getExport).mockResolvedValue({
+    materials: [{ ...january, id: 'PN1:2026-02', month: '2026-02' }],
+    faults: [{ month: '2026-02', materialNumber: 'PN1', materialDescription: '部件', sn: 'SN1',
+      faultType: '', faultDesc: '', ngTime: '', matchedModel: '', salesOrder: '',
+      productionOrder: '1', faultPhenomenon: '', repairAction: '', station: '',
+      repairPerson: '', repairTime: '' }],
+  });
+  render(<MemoryRouter><LRRPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: '本月' }));
+  expect(await screen.findByRole('cell', { name: '2026-01' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '导出故障明细' }));
+
+  await waitFor(() => expect(xlsx.writeFile).toHaveBeenCalledTimes(1));
+  expect(lrrApi.getExport).toHaveBeenCalledTimes(1);
+  expect(lrrApi.getFaultDetails).not.toHaveBeenCalled();
+  expect(xlsx.json_to_sheet).toHaveBeenCalledWith([expect.objectContaining({ 月份: '2026-02' })]);
+  const [headers, values] = xlsx.aoa_to_sheet.mock.calls[0][0] as unknown[][];
+  expect(values[headers.indexOf('LRR归属月份')]).toBe('2026-02');
 });
 
 it('shows additional repair fields and preserves the full LRR export', () => {

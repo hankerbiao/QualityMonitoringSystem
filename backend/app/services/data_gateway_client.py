@@ -762,7 +762,8 @@ class DataGatewayClient:
         return await self._cached_list(self._views_cache, ("view", cache_key), load, max_rows)
 
     async def all_bom_rows(
-        self, *, max_rows: int = 1_000_000, require_bwart: bool = False, **filters: str
+        self, *, max_rows: int = 1_000_000, require_bwart: bool = False,
+        require_gstrs: bool = True, **filters: str
     ) -> list[dict[str, Any]]:
         """Read the BOM source projection through the low-overhead CSV stream."""
         if not _has_bom_filter(filters):
@@ -773,6 +774,7 @@ class DataGatewayClient:
         cache_key = (
             "/api/views/ZSGV_ZSD124/stream",
             require_bwart,
+            require_gstrs,
             tuple(sorted((str(key), str(value)) for key, value in filters.items() if value)),
         )
         now = time.monotonic()
@@ -823,7 +825,9 @@ class DataGatewayClient:
                 code="DATA_GATEWAY_UNAVAILABLE",
                 retryable=True,
             ) from exc
-        required_fields = {"GSTRS", "BWART"} if require_bwart else {"GSTRS"}
+        required_fields = {"GSTRS"} if require_gstrs else {"AUFNR_1", "MATNR", "MENGE_A"}
+        if require_bwart:
+            required_fields.add("BWART")
         if not required_fields.issubset(fields):
             raise DataGatewayError(
                 "生产数据源 BOM 流缺少必需字段",
@@ -846,6 +850,7 @@ class DataGatewayClient:
                         return await self.all_bom_rows(
                             max_rows=max_rows,
                             require_bwart=require_bwart,
+                            require_gstrs=require_gstrs,
                             **{
                                 **filters,
                                 "dateFrom": day.isoformat(),
@@ -880,18 +885,19 @@ class DataGatewayClient:
         *,
         max_rows: int = STATION_MAX_ROWS,
         required_fields: tuple[str, ...] = (),
+        require_gstrs: bool = True,
         **filters: str,
     ) -> list[dict[str, Any]]:
         """Read complete station batches; partition oversized queries without pagination."""
         path = "/api/views/Z_V_ZMES_T_001/all"
         filters = {**filters, "timeField": filters.get("timeField", "planned")}
-        cache_key = (path, tuple(sorted(filters.items())), required_fields)
+        cache_key = (path, tuple(sorted(filters.items())), required_fields, require_gstrs)
 
         def validate(rows: list[dict[str, Any]]) -> None:
             if len(rows) > max_rows:
                 raise DataGatewayError("工位查询结果超过处理上限", code="QUERY_TOO_LARGE")
             fields = set(required_fields)
-            if filters["timeField"] == "planned":
+            if require_gstrs and filters["timeField"] == "planned":
                 fields.add("GSTRS")
 
             def has_fields(row: dict[str, Any]) -> bool:

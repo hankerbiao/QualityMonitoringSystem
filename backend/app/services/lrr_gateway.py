@@ -8,27 +8,32 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 from time import perf_counter
 from typing import Any
 
 from app.base_access import base_allowed, current_base_permissions
 from app.core.logger import log_info
+from app.schemas.lrr import LRRJoinDiagnostics
 from app.services.data_gateway_client import DataGatewayError, data_gateway
 from app.services.lrr_normalization import (
     compact_date,
     month_bounds,
     month_from_date,
+    normalize_material_number,
     normalize_production_order,
     normalize_sales_order,
     source_data,
 )
 from app.services.pn_order_filter import is_excluded_order
-from app.services.rty_shared import REPAIR_DISPLAY_FIELDS, order_variants
+from app.services.rty_shared import REPAIR_DISPLAY_FIELDS, normalize_order, order_variants
 
 MAX_BATCH_ORDER_FILTERS = 200
 MAX_BATCH_SN_FILTERS = 1_000
 MAX_BATCH_FULL_FAULT_FILTERS = 100
+MAX_LRR_BOM_ROWS = 1_000_000
 MATERIAL_DAILY_SPLIT_MAX_DAYS = 62
 
 
@@ -108,6 +113,234 @@ def _merge_full_fault_rows(
 ) -> list[dict[str, Any]]:
     full_by_key = {key: row for row in full_rows if (key := _fault_source_key(row))}
     return [full_by_key.get(_fault_source_key(row), row) for row in rows]
+
+
+@dataclass(frozen=True)
+class _Order:
+    production: str
+    sales: str
+    planned: str
+    base: str
+    customer: str
+    model: str
+    order_type: str
+    status: str
+    quantity: str
+
+    @classmethod
+    def from_row(cls, item: dict[str, Any]) -> _Order:
+        raw = source_data(item)
+        planned = compact_date(raw.get("GSTRS", item.get("plannedStartDate")))
+        try:
+            planned = date.fromisoformat(f"{planned[:4]}-{planned[4:6]}-{planned[6:]}").isoformat()
+        except ValueError:
+            planned = ""
+        quantity = item.get("orderQuantity")
+        if quantity is None or quantity == "":
+            quantity = raw.get("GAMNG", "")
+        return cls(
+            production=normalize_production_order(item.get("aufnr") or raw.get("AUFNR")),
+            sales=normalize_sales_order(item.get("salesOrder") or raw.get("VBELN")),
+            planned=planned,
+            base=str(item.get("inventoryLocation") or raw.get("LGORT") or "").strip(),
+            customer=str(item.get("customerId") or raw.get("KID") or "").strip(),
+            model=str(item.get("productionModel") or raw.get("MAKTX_TH") or "").strip(),
+            order_type=str(raw.get("AUART") or item.get("AUART") or "").strip(),
+            status=str(raw.get("ZSTAT") or item.get("ZSTAT") or "").strip(),
+            quantity=str(quantity).strip() if quantity is not None else "",
+        )
+
+
+async def load_order_bom(
+    *,
+    production_order: str | None = None,
+    sales_order: str | None = None,
+    material_number: str | None = None,
+    product_models: list[str] | None = None,
+    bases: list[str] | None = None,
+    customer_ids: tuple[str, ...] = (),
+    order_types: tuple[str, ...] = (),
+    exclude_rty_orders: bool = False,
+    month: str | None = None,
+    planned_date_from: str | None = None,
+    planned_date_to: str | None = None,
+    diagnostics: LRRJoinDiagnostics,
+    source_version: str | None = None,
+) -> list[dict[str, Any]]:
+    """Read the current order cohort, then fetch its BOM without a posting date filter."""
+    if current_base_permissions() == ():
+        return []
+    requested = {normalize_production_order(value) for value in _split_values(production_order)}
+    sales = {normalize_sales_order(value) for value in _split_values(sales_order)}
+    models = set(product_models or ())
+    selected_bases = set(bases or ())
+    customers = set(customer_ids)
+    if "__NO_CUSTOMER_ID__" in customers:
+        customers.remove("__NO_CUSTOMER_ID__")
+        customers.add("")
+    month_start, month_end = month_bounds(month)
+    if month and not month_start:
+        return []
+    start = max(planned_date_from or "", month_start)
+    end = min((value for value in (planned_date_to, month_end) if value), default="")
+    if start and end and start > end:
+        return []
+    date_filters = {key: value for key, value in (("dateFrom", start), ("dateTo", end)) if value}
+    material = _norm_material_number(material_number)
+    material_key = normalize_material_number(material)
+    material_postings: list[dict[str, Any]] | None = None
+    if material and not requested and (not start or not end):
+        # An open-ended PN query can discover its candidate orders on the
+        # material index. The order rows below still control period and scope.
+        try:
+            material_postings = await data_gateway.all_bom_rows(
+                materialCode=material, require_bwart=True, require_gstrs=False,
+            )
+        except DataGatewayError as exc:
+            if exc.code not in {"DATA_GATEWAY_TIMEOUT", "QUERY_TOO_LARGE"}:
+                raise
+        if material_postings is not None:
+            requested = {
+                production for item in material_postings
+                if normalize_material_number(source_data(item).get("MATNR")) == material_key
+                and (production := normalize_production_order(source_data(item).get("AUFNR_1")))
+            }
+
+    def matches_scope(order: _Order) -> bool:
+        return (
+            base_allowed(order.base)
+            and (not sales or order.sales in sales)
+            and (not models or order.model in models)
+            and (not customers or order.customer in customers)
+            and (not order_types or order.order_type in order_types)
+        )
+
+    if source_version is None:
+        versions = await data_gateway.export_version()
+        source_version = versions["orders"] if versions else ""
+    version_options = {"source_version": source_version} if source_version else {}
+    if not requested and material_postings is None:
+        seed = await data_gateway.all_orders(**date_filters, **version_options)
+        # A scoped seed limits IO. The undated re-read below checks every
+        # source for each candidate, including duplicates outside the period.
+        requested = {
+            order.production for row in seed
+            if (order := _Order.from_row(row)).production and matches_scope(order)
+        }
+
+    semaphore = asyncio.Semaphore(8)
+
+    async def read_orders(chunk: list[str]) -> list[dict[str, Any]]:
+        async with semaphore:
+            return await data_gateway.all_orders(
+                productionOrder=",".join(map(normalize_order, chunk)), **version_options,
+            )
+
+    order_batches = await asyncio.gather(*(
+        read_orders(chunk) for chunk in _chunked(sorted(requested), MAX_BATCH_ORDER_FILTERS)
+    ))
+    candidates: dict[str, set[_Order]] = defaultdict(set)
+    for row in (row for batch in order_batches for row in batch):
+        order = _Order.from_row(row)
+        if order.production in requested:
+            candidates[order.production].add(order)
+
+    # For restricted users, a missing key cannot establish base ownership.
+    if current_base_permissions() is None:
+        diagnostics.orderMissing += len(requested - candidates.keys())
+    orders: dict[str, _Order] = {}
+    for production, matches in candidates.items():
+        if not any(matches_scope(order) for order in matches):
+            continue
+        if len(matches) > 1:
+            diagnostics.orderConflicts += 1
+            continue
+        order = next(iter(matches))
+        if not order.planned:
+            diagnostics.orderWithoutPlannedDate += 1
+            continue
+        if (start and order.planned < start) or (end and order.planned > end):
+            continue
+        if exclude_rty_orders and is_excluded_order(order.status, order.order_type):
+            continue
+        orders[production] = order
+
+    async def read_bom(chunk: list[str]) -> list[dict[str, Any]]:
+        filters = {"productionOrder": ",".join(chunk)}
+        if material:
+            filters["materialCode"] = material
+        try:
+            async with semaphore:
+                return await data_gateway.all_bom_rows(
+                    require_bwart=True, require_gstrs=False, **filters,
+                )
+        except DataGatewayError as exc:
+            if len(chunk) == 1 or exc.code not in {"DATA_GATEWAY_TIMEOUT", "QUERY_TOO_LARGE"}:
+                raise
+            middle = len(chunk) // 2
+            left, right = await asyncio.gather(read_bom(chunk[:middle]), read_bom(chunk[middle:]))
+            return left + right
+
+    batches = [material_postings] if material_postings is not None else await asyncio.gather(*(
+        read_bom(chunk) for chunk in _chunked(sorted(orders), MAX_BATCH_ORDER_FILTERS)
+    ))
+    if sum(map(len, batches)) > MAX_LRR_BOM_ROWS:
+        raise DataGatewayError("LRR BOM 查询结果超过处理上限，请缩小筛选范围", code="QUERY_TOO_LARGE")
+
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    anonymous_occurrences: dict[str, int] = {}
+    for batch in batches:
+        batch_occurrences: dict[str, int] = defaultdict(int)
+        for item in batch:
+            row = normalize_bom(item)
+            row.pop("GSTRS_DATE", None)
+            row.pop("GSTRS", None)
+            if material_key and normalize_material_number(row.get("MATNR")) != material_key:
+                continue
+            identity = str(row.get("_id") or "").strip()
+            if identity:
+                if identity in seen:
+                    continue
+                seen.add(identity)
+            else:
+                fingerprint = repr(row)
+                batch_occurrences[fingerprint] += 1
+                if batch_occurrences[fingerprint] <= anonymous_occurrences.get(fingerprint, 0):
+                    continue
+                anonymous_occurrences[fingerprint] = batch_occurrences[fingerprint]
+            production = normalize_production_order(row.get("AUFNR_1"))
+            if not (order := orders.get(production)):
+                if base_allowed(row.get("LGORT")) and (material_postings is None or not production):
+                    diagnostics.bomUnmatched += 1
+                continue
+            posting_base = str(row.get("LGORT") or "").strip()
+            if selected_bases and not ({order.base, posting_base} & selected_bases):
+                continue
+            posting_sales = normalize_sales_order(row.get("VBELN_EX"))
+            if posting_sales and order.sales and posting_sales != order.sales:
+                diagnostics.bomConflicts += 1
+                continue
+            row.update(
+                AUFNR_1=order.production,
+                VBELN_EX=order.sales,
+                GSTRS=order.planned,
+                _base=posting_base or order.base,
+                _customer_id=order.customer,
+                _product_model=order.model,
+                _order_type=order.order_type,
+                _order_status=order.status,
+                _planned_quantity=order.quantity,
+            )
+            rows.append(row)
+    if material and rows and not any(row.get("MAKTX") for row in rows):
+        descriptions = await material_descriptions(
+            list({str(row["MATNR"]) for row in rows}), require_gstrs=False,
+        )
+        for row in rows:
+            row["_match_description"] = ""
+            row["MAKTX"] = descriptions.get(str(row["MATNR"]), "")
+    return rows
 
 
 async def load_bom(
@@ -440,15 +673,20 @@ async def _descriptions_from_pages(materials: list[str]) -> dict[str, str]:
     return found
 
 
-async def _descriptions_for_codes(materials: list[str]) -> tuple[dict[str, str], bool]:
-    rows = await data_gateway.all_bom_rows(materialCode=",".join(materials))
+async def _descriptions_for_codes(
+    materials: list[str], *, require_gstrs: bool,
+) -> tuple[dict[str, str], bool]:
+    options = {} if require_gstrs else {"require_gstrs": False}
+    rows = await data_gateway.all_bom_rows(materialCode=",".join(materials), **options)
     found = _descriptions_from_rows(rows)
     if rows and not found:
         return await _descriptions_from_pages(materials), True
     return found, False
 
 
-async def material_descriptions(material_numbers: list[str]) -> dict[str, str]:
+async def material_descriptions(
+    material_numbers: list[str], *, require_gstrs: bool = True,
+) -> dict[str, str]:
     """Load one description per PN without paging every historical posting."""
     materials = list(
         dict.fromkeys(
@@ -460,7 +698,7 @@ async def material_descriptions(material_numbers: list[str]) -> dict[str, str]:
     result: dict[str, str] = {}
     try:
         for chunk in _chunked(materials, 20):
-            found, used_pages = await _descriptions_for_codes(chunk)
+            found, used_pages = await _descriptions_for_codes(chunk, require_gstrs=require_gstrs)
             for material in chunk:
                 if description := found.get(material):
                     result[material] = description
@@ -470,7 +708,7 @@ async def material_descriptions(material_numbers: list[str]) -> dict[str, str]:
             # Paging already visits each requested PN, so it must not be repeated.
             if omitted and found and not used_pages and len(chunk) > 1:
                 for material in omitted:
-                    single, _used_pages = await _descriptions_for_codes([material])
+                    single, _used_pages = await _descriptions_for_codes([material], require_gstrs=require_gstrs)
                     if description := single.get(material):
                         result[material] = description
     except DataGatewayError:
@@ -486,6 +724,7 @@ async def load_faults(
     date_to: str | None = None,
     month: str | None = None,
     include_details: bool = True,
+    time_field: str = "planned",
 ) -> list[dict[str, Any]]:
     sales_orders = sales_orders or set()
     if not production_orders and not sales_orders:
@@ -493,6 +732,7 @@ async def load_faults(
     if month and not date_from and not date_to:
         date_from, date_to = month_bounds(month)
     date_start, date_end = date_from or "", date_to or ""
+    time_options = {"time_field": time_field} if time_field else {}
     # A broad GET would page through the complete repair collection. Indexed
     # POST lookups keep the query selective even when thousands of BOM orders
     # are involved.
@@ -504,7 +744,7 @@ async def load_faults(
                 production_orders=chunk,
                 date_from=date_start,
                 date_to=date_end,
-                time_field="planned",
+                **time_options,
             )
 
     async def fetch_by_sales_order(chunk: list[str]) -> list[dict[str, Any]]:
@@ -513,7 +753,7 @@ async def load_faults(
                 sales_orders=chunk,
                 date_from=date_start,
                 date_to=date_end,
-                time_field="planned",
+                **time_options,
             )
 
     lookup_requests = []
@@ -554,7 +794,7 @@ async def load_faults(
                 chunk,
                 date_from=date_start,
                 date_to=date_end,
-                time_field="planned",
+                **time_options,
             )
 
     detail_batches = await asyncio.gather(
@@ -587,7 +827,7 @@ async def load_faults(
                     missing_full_rows[index : index + MAX_BATCH_FULL_FAULT_FILTERS],
                     date_from=date_start,
                     date_to=date_end,
-                    time_field="planned",
+                    **time_options,
                 )
                 for index in range(0, len(missing_full_rows), MAX_BATCH_FULL_FAULT_FILTERS)
             )
@@ -600,6 +840,51 @@ async def load_faults(
     return details + [
         row for row in links if str(row.get("PCODE") or "").strip() not in resolved_sns
     ]
+
+
+async def load_order_faults(
+    bom_rows: list[dict[str, Any]],
+    *,
+    diagnostics: LRRJoinDiagnostics,
+    include_details: bool,
+    serial_numbers: set[str],
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> list[dict[str, Any]]:
+    """Join repairs through AUFNR and project the same plan date used by the BOM."""
+    orders = {
+        normalize_production_order(row["AUFNR_1"]): (row["GSTRS"], row.get("VBELN_EX"))
+        for row in bom_rows if row.get("AUFNR_1") and row.get("GSTRS")
+    }
+    if not orders:
+        return []
+    faults = await load_faults(
+        production_orders=set(orders),
+        include_details=include_details,
+        time_field="",
+    )
+    start, end = compact_date(date_from), compact_date(date_to)
+    result = []
+    for fault in faults:
+        if serial_numbers and str(fault.get("PCODE") or "").strip() not in serial_numbers:
+            continue
+        production = normalize_production_order(fault.get("AUFNR"))
+        if production not in orders:
+            if current_base_permissions() is None:
+                diagnostics.faultUnmatched += 1
+            continue
+        planned, sales = orders[production]
+        fault_sales = normalize_sales_order(fault.get("VBELN"))
+        if fault_sales and sales and fault_sales != normalize_sales_order(sales):
+            diagnostics.faultConflicts += 1
+            continue
+        planned_value = compact_date(planned)
+        if (start and planned_value < start) or (end and planned_value > end):
+            continue
+        row = {key: value for key, value in fault.items() if key not in {"GSTRS_DATE", "plannedStartDate"}}
+        row["GSTRS"] = planned
+        result.append(row)
+    return result
 
 
 async def _lrr_options_for_base(base: str = "") -> dict[str, list[str]]:

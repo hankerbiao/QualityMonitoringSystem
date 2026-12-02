@@ -22,7 +22,8 @@ def order_matches(
 
 
 async def orders_for_sns(
-    sns: set[str], date_from: str, date_to: str, *, include_faults: bool = True
+    sns: set[str], date_from: str, date_to: str, *, include_faults: bool = True,
+    fault_time_field: str = "planned",
 ) -> set[str]:
     """Resolve SNs through station and repair records, then apply base scope on orders."""
     from app.services import rty_gateway
@@ -43,7 +44,8 @@ async def orders_for_sns(
     batches = await asyncio.gather(*(station_rows(sn) for sn in sorted(sns)))
     faults = (
         await rty_gateway._faults_for_sns(
-            sns, date_from=date_from.replace("-", ""), date_to=date_to.replace("-", "")
+            sns, date_from=date_from.replace("-", ""), date_to=date_to.replace("-", ""),
+            time_field=fault_time_field,
         )
         if include_faults
         else []

@@ -110,8 +110,11 @@ class StationPassRate(BaseModel):
     inputCount: int = Field(..., ge=0, description="该工位去重后的过站 SN 数")
     defectCount: int = Field(..., ge=0, description="该工位匹配到的维修 SN 数，按 SN 去重")
     passRate: float = Field(..., ge=0, le=100, description="过站直通率百分比")
-    totalInputCount: int = Field(..., ge=0, description="该维度所有工位去重后的过站 SN 数")
+    totalInputCount: int = Field(..., ge=0, description="与 RTY 一致的该维度生产订单数量")
     totalDefectCount: int = Field(..., ge=0, description="与 RTY 一致的故障 SN 去重数")
+    unmatchedDefectCount: int = Field(
+        0, ge=0, description="该维度按过站 SN 查到但无法归属工位的维修候选数，按生产订单和 SN 去重"
+    )
 
 
 class StationPassDetail(BaseModel):

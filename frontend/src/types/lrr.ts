@@ -97,6 +97,11 @@ export interface LRRFaultDetailsResponse {
   truncated: boolean;
 }
 
+export interface LRRExportResponse {
+  materials: LRRData[];
+  faults: LRRFaultDetail[];
+}
+
 export interface LRRUsageByOrder {
   productionOrder: string;
   salesOrder: string;

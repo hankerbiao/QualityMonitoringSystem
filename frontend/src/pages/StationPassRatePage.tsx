@@ -746,7 +746,7 @@ export default function StationPassRatePage() {
             <div className="flex min-w-0 items-center gap-1.5">
               <h1 className="truncate text-base font-semibold text-slate-900">工位过站直通率</h1>
               <HelpTooltip label="查看工位直通率计算口径">
-                <p>单工站直通率 =（时间范围内过站唯一 SN - 匹配该工站的维修唯一 SN）÷ 过站唯一 SN × 100%，分子最低按 0 计。过站日期和维修记录日期均使用计划开始时间 GSTRS，工站通过过站记录 SPEC / OPERATION 与维修记录 ZNGGZ 匹配。</p>
+                <p>按生产订单的计划开始日期选取订单。单工站直通率 =（过站唯一 SN - 归属该工站的故障唯一 SN）÷ 过站唯一 SN × 100%，分子最低按 0 计。维修记录按订单和 SN 关联，并按 NG 工站归属。</p>
                 <p className="mt-1">RTY 汇总列以订单数量 GAMNG 为分母，并使用订单计划开始日期 GSTRS。普通订单排除 IF_L6 = X 的订单，L6 范围只统计 IF_L6 = X；过站记录按已筛选订单关联。维修 SN 不限制维修日期，按订单月份、机型和工厂地点分组。</p>
                 <p className="mt-1">组合工站直通率是所选单站直通率相乘，不是 RTY 汇总值。RTY 仍以订单产量为分母。</p>
               </HelpTooltip>

@@ -39,6 +39,18 @@ class LRRMaterialRank(BaseModel):
     lrrRate: float | None = None
 
 
+class LRRJoinDiagnostics(BaseModel):
+    orderMissing: int = 0
+    orderConflicts: int = 0
+    orderWithoutPlannedDate: int = 0
+    bomUnmatched: int = 0
+    bomConflicts: int = 0
+    faultUnmatched: int = 0
+    faultConflicts: int = 0
+    faultMaterialUnmatched: int = 0
+    faultMaterialAmbiguous: int = 0
+
+
 class LRRListResponse(BaseModel):
     items: list[LRRData] = Field(default_factory=list)
     total: int = 0
@@ -48,12 +60,19 @@ class LRRListResponse(BaseModel):
     summary: LRRSummary = Field(default_factory=LRRSummary)
     trend: list[LRRTrendPoint] = Field(default_factory=list)
     hotspots: list[LRRMaterialRank] = Field(default_factory=list)
+    joins: LRRJoinDiagnostics = Field(default_factory=LRRJoinDiagnostics)
 
 
 class LRRFaultDetailsResponse(BaseModel):
     items: list["LRRFaultDetail"] = Field(default_factory=list)
     total: int = 0
     truncated: bool = False
+    joins: LRRJoinDiagnostics = Field(default_factory=LRRJoinDiagnostics)
+
+
+class LRRExportResponse(BaseModel):
+    materials: list[LRRData]
+    faults: list["LRRFaultDetail"]
 
 
 class LRRUsageByOrder(BaseModel):
@@ -76,6 +95,7 @@ class LRRUsageDetailsResponse(BaseModel):
     returnedQuantity: float = 0.0
     usageQuantity: float = 0.0
     quantityMode: Literal["movement", "legacy"] = "movement"
+    joins: LRRJoinDiagnostics = Field(default_factory=LRRJoinDiagnostics)
 
 
 class LRRFilteredOrder(BaseModel):
@@ -102,6 +122,7 @@ class LRRFilteredOrdersResponse(BaseModel):
     page: int = 1
     limit: int = 50
     has_more: bool = False
+    joins: LRRJoinDiagnostics = Field(default_factory=LRRJoinDiagnostics)
 
 
 class LRROptions(BaseModel):

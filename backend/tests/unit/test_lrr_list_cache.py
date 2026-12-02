@@ -170,17 +170,21 @@ async def test_lrr_list_cache_renews_lease_for_slow_cross_instance_loader(db_cle
 @pytest.mark.asyncio
 async def test_lrr_list_pages_reuse_one_canonical_load(monkeypatch):
     calls = 0
+    source_version = "orders-before"
 
     class Cache:
         def __init__(self):
-            self.payload = None
+            self.payloads = {}
 
         async def get_or_load(self, query, loader, *, refresh=False):
             nonlocal calls
-            if self.payload is None or refresh:
+            if query.fingerprint not in self.payloads or refresh:
                 calls += 1
-                self.payload = await loader()
-            return self.payload, "miss"
+                self.payloads[query.fingerprint] = await loader()
+            return self.payloads[query.fingerprint], "miss"
+
+    async def version():
+        return {"orders": source_version}
 
     async def load(_query):
         return LRRListResponse(
@@ -196,6 +200,7 @@ async def test_lrr_list_pages_reuse_one_canonical_load(monkeypatch):
 
     monkeypatch.setattr(lrr_api, "lrr_list_cache", Cache())
     monkeypatch.setattr(lrr_api, "_load", load)
+    monkeypatch.setattr(lrr_api.lrr_gateway.data_gateway, "export_version", version)
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -222,6 +227,12 @@ async def test_lrr_list_pages_reuse_one_canonical_load(monkeypatch):
     assert [item.id for item in first.items] == ["1", "2"]
     assert [item.id for item in second.items] == ["3"]
     assert calls == 1
+    source_version = "orders-after"
+    await lrr_api.get_lrr_list(
+        request=request, page=1, limit=2,
+        plannedDateFrom="2026-01-01", plannedDateTo="2026-01-31",
+    )
+    assert calls == 2
 
 
 @pytest.mark.asyncio

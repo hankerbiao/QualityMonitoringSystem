@@ -19,10 +19,12 @@ from app.base_access import current_base_permissions
 from app.core.logger import audit_log, log_info
 from app.schemas.lrr import (
     LRRData,
+    LRRExportResponse,
     LRRFaultDetail,
     LRRFaultDetailsResponse,
     LRRFilteredOrder,
     LRRFilteredOrdersResponse,
+    LRRJoinDiagnostics,
     LRRListResponse,
     LRRMaterialRank,
     LRROptions,
@@ -47,6 +49,7 @@ router = APIRouter(dependencies=[Depends(dashboard_dependency("lrr"))])
 LRR_SOURCE_FAULT_FIELDS = REPAIR_DISPLAY_FIELDS
 MAX_LRR_DATE_RANGE_DAYS = 366
 MAX_LRR_UNFILTERED_MONTHS = 2
+MAX_LRR_EXPORT_ROWS = 50_000
 LRR_SCOPE_FILTER_MESSAGE = "查询周期超过 2 个月，请至少增加物料号、机型、基地、客户 ID、SN 或订单筛选条件"
 LRR_BOM_SCOPE_MESSAGE = "LRR 查询必须包含计划日期范围或物料 PN，未限定范围的查询已禁用"
 
@@ -191,6 +194,7 @@ def aggregate_lrr(
     *,
     include_details: bool = True,
     include_source_fields: bool = False,
+    diagnostics: LRRJoinDiagnostics | None = None,
 ) -> tuple[list[LRRData], list[LRRFaultDetail]]:
     groups: dict[str, dict[str, Any]] = {}
     order_models: dict[str, set[str]] = defaultdict(set)
@@ -245,6 +249,15 @@ def aggregate_lrr(
             else group["legacy_quantity"]
         )
     active = {key: value for key, value in groups.items() if value["quantity"] > 0}
+    by_order: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+    by_sales: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+    for key, group in active.items():
+        month = group["month"].replace("-", "")
+        for order in group["orders"]:
+            by_order[(order, month)].append((key, group))
+        for sales in group["sales"]:
+            by_sales[(sales, month)].append((key, group))
+
     counts: dict[str, int] = defaultdict(int)
     details: list[LRRFaultDetail] = []
     for fault in fault_rows:
@@ -257,20 +270,12 @@ def aggregate_lrr(
             for field in ("MATNR", "RECORD01REPAIRM")
             if (value := str(fault.get(field) or "").strip())
         }
-        # LRR numerator uses the repair record's planned production date,
-        # matching the BOM denominator's GSTRS month. ZDATE_WX is actual
-        # repair time and is intentionally not used for period attribution.
+        # The LRR loaders project the current order date onto both inputs.
         fault_month = compact_date(fault.get("GSTRS"))[:6]
         # Production order is the precise ownership key. A sales order can
         # contain several production orders, so using it as an OR fallback
         # when AUFNR is present can attach a fault from another order.
-        link_candidates = (
-            (key, group)
-            for key, group in active.items()
-            if (order in group["orders"] if order else sales in group["sales"])
-            and fault_month == group["month"].replace("-", "")
-        )
-        candidates = list(link_candidates)
+        candidates = by_order[(order, fault_month)] if order else by_sales[(sales, fault_month)]
         if fault_materials:
             candidates = [
                 (key, group)
@@ -289,7 +294,13 @@ def aggregate_lrr(
         # A repair without an exact material number is counted only when its
         # order, month and description resolve to one PN. This prevents a
         # shared description from inflating every matching material's LRR.
-        if not fault_materials and len(candidates) != 1:
+        if not candidates:
+            if diagnostics is not None:
+                diagnostics.faultMaterialUnmatched += 1
+            continue
+        if not fault_materials and len(candidates) > 1:
+            if diagnostics is not None:
+                diagnostics.faultMaterialAmbiguous += 1
             continue
         for key, group in candidates:
             counts[key] += int(fault.get("_fault_count", 1))
@@ -580,16 +591,6 @@ def _canonical_lrr_cache_query(query: LRRListQuery) -> LRRListQuery:
     return replace(query, page=1, limit=0)
 
 
-def _faults_in_selected_orders(
-    bom: list[dict[str, Any]], faults: list[dict[str, Any]], order_types: tuple[str, ...]
-) -> list[dict[str, Any]]:
-    if not order_types:
-        return faults
-    orders = {normalize_production_order(row.get("AUFNR_1")) for row in bom}
-    orders.discard("")
-    return [row for row in faults if normalize_production_order(row.get("AUFNR")) in orders]
-
-
 def _requires_full_fault_sort(query: LRRListQuery) -> bool:
     """Fault-derived sort keys require counts for every material/month row."""
     return query.sort_by in {"faultCount", "lrrRate"}
@@ -629,24 +630,17 @@ async def _load_filtered_bom(
         return []
     sns = advanced_filters.values(serial_numbers)
     if sns:
-        sn_orders = await advanced_filters.orders_for_sns(
-            sns, planned_date_from or "", planned_date_to or ""
-        )
+        sn_orders = await advanced_filters.orders_for_sns(sns, "", "", fault_time_field="")
         production = production & sn_orders if production else sn_orders
         if not production:
             return []
-    return await lrr_gateway.load_bom(
+    return await lrr_gateway.load_order_bom(
         production_order=",".join(sorted(production)) or None,
         sales_order=",".join(sorted(advanced_filters.values(sales_orders))) or None,
         planned_date_from=planned_date_from,
         planned_date_to=planned_date_to,
         **filters,
     )
-
-
-def _advanced_faults(faults: list[dict[str, Any]], serial_numbers: tuple[str, ...]) -> list[dict[str, Any]]:
-    serial_values = advanced_filters.values(serial_numbers)
-    return [row for row in faults if str(row.get("PCODE") or "").strip() in serial_values] if serial_values else faults
 
 
 def _filtered_order_reasons(row: dict[str, Any]) -> list[str]:
@@ -683,8 +677,11 @@ def _serialize_filtered_order(row: dict[str, Any], reasons: list[str]) -> LRRFil
     )
 
 
-async def _load(query: LRRListQuery) -> LRRListResponse:
+async def _load_snapshot(
+    query: LRRListQuery, *, export_details: bool = False, month: str | None = None,
+) -> tuple[LRRListResponse, list[LRRFaultDetail]]:
     started = perf_counter()
+    diagnostics = LRRJoinDiagnostics()
     bom = await _load_filtered_bom(
         query.serial_numbers,
         query.production_orders,
@@ -694,32 +691,42 @@ async def _load(query: LRRListQuery) -> LRRListResponse:
         bases=[*query.bases, *([query.base] if query.base else [])],
         customer_ids=query.customer_ids,
         order_types=query.order_types,
-        include_order_metadata=True,
         exclude_rty_orders=True,
-        verify_order_exists=True,
+        month=month,
+        diagnostics=diagnostics,
+        source_version=None if export_details else query.order_source_version or "",
         planned_date_from=query.planned_date_from,
         planned_date_to=query.planned_date_to,
     )
-    usage_rows = aggregate_lrr(bom, [], include_details=False)[0]
-    if _has_filter_criteria(query) or _requires_full_fault_sort(query):
-        faults = await lrr_gateway.load_faults(
-            production_orders={str(row.get("AUFNR_1") or "") for row in bom},
-            sales_orders={str(row.get("VBELN_EX") or "") for row in bom},
-            # LRR only links repairs from the BOM's planned month. When the
-            # user has not specified a narrower NG range, this bounds the
-            # source lookup to the selected planned period.
-            date_from=query.ng_date_from or query.planned_date_from,
-            date_to=query.ng_date_to or query.planned_date_to,
-            include_details=False,
+    details: list[LRRFaultDetail] = []
+    if export_details or _has_filter_criteria(query) or _requires_full_fault_sort(query):
+        faults = await lrr_gateway.load_order_faults(
+            bom,
+            diagnostics=diagnostics,
+            serial_numbers=advanced_filters.values(query.serial_numbers),
+            date_from=query.ng_date_from,
+            date_to=query.ng_date_to,
+            include_details=export_details,
         )
-        rows = aggregate_lrr(bom, _faults_in_selected_orders(bom, _advanced_faults(faults, query.serial_numbers), query.order_types or query.production_orders or query.sales_orders or query.serial_numbers), include_details=False)[0]
+        rows, details = aggregate_lrr(
+            bom, faults, include_details=export_details,
+            include_source_fields=export_details, diagnostics=diagnostics,
+        )
+        if export_details and max(len(rows), len(details)) > MAX_LRR_EXPORT_ROWS:
+            raise HTTPException(
+                status_code=413,
+                detail={
+                    "code": "QUERY_TOO_LARGE",
+                    "error": f"LRR 导出超过 {MAX_LRR_EXPORT_ROWS:,} 行，请缩小筛选范围",
+                },
+            )
         response = _full_response(rows, query)
         fault_scope = "full"
     else:
         # The unfiltered warm-cache path stays lightweight. Filtered queries
         # take the full branch above so the dashboard can show fault counts and
         # rates immediately after the user submits conditions.
-        response = _full_usage_response(usage_rows, query)
+        response = _full_usage_response(aggregate_lrr(bom, [], include_details=False)[0], query)
         fault_scope = "lazy"
     visible_groups = {(row.materialNumber, row.month) for row in response.items}
     planned_by_order: dict[str, float | None] = {}
@@ -737,7 +744,7 @@ async def _load(query: LRRListQuery) -> LRRListResponse:
     # richer view when the user explicitly asks for fault data.
     missing = [row.materialNumber for row in response.items if not row.materialDescription]
     if missing and fault_scope == "full":
-        descriptions = await lrr_gateway.material_descriptions(missing)
+        descriptions = await lrr_gateway.material_descriptions(missing, require_gstrs=False)
         for row in response.items:
             if not row.materialDescription:
                 row.materialDescription = descriptions.get(row.materialNumber, "")
@@ -745,6 +752,12 @@ async def _load(query: LRRListQuery) -> LRRListResponse:
         f"LRR gateway query={query.fingerprint[:12]} fault_scope={fault_scope} "
         f"bom_rows={len(bom)} total_ms={(perf_counter() - started) * 1000:.1f}"
     )
+    response.joins = diagnostics
+    return response, details
+
+
+async def _load(query: LRRListQuery) -> LRRListResponse:
+    response, _ = await _load_snapshot(query)
     return response
 
 
@@ -756,9 +769,12 @@ async def _wait_for_request_disconnect(request: Request) -> None:
 async def _load_lrr_list_for_request(
     request: Request, query: LRRListQuery
 ) -> tuple[LRRListResponse | None, str | None]:
-    load_task = asyncio.create_task(
-        lrr_list_cache.get_or_load(query, lambda: _load(query))
-    )
+    async def load_current_version() -> tuple[LRRListResponse, str]:
+        versions = await lrr_gateway.data_gateway.export_version() if query.base_permissions != () else None
+        current_query = replace(query, order_source_version=versions["orders"]) if versions else query
+        return await lrr_list_cache.get_or_load(current_query, lambda: _load(current_query))
+
+    load_task = asyncio.create_task(load_current_version())
     if getattr(request, "_receive", None) is None:
         response, state = await load_task
         return response, state
@@ -782,6 +798,59 @@ async def _load_lrr_list_for_request(
             await disconnect_task
 
 
+def _lrr_query(
+    plannedDateFrom: str | None = None,
+    plannedDateTo: str | None = None,
+    ngDateFrom: str | None = None,
+    ngDateTo: str | None = None,
+    materialNumber: str | None = None,
+    productModel: Annotated[list[str] | None, Query()] = None,
+    base: Annotated[list[str] | None, Query()] = None,
+    customerId: Annotated[list[str] | None, Query()] = None,
+    orderTypes: Annotated[list[str] | None, Query()] = None,
+    serialNumbers: Annotated[list[str] | None, Query()] = None,
+    productionOrders: Annotated[list[str] | None, Query()] = None,
+    salesOrders: Annotated[list[str] | None, Query()] = None,
+    sortBy: str = "month",
+    sortDir: str = "asc",
+) -> LRRListQuery:
+    _require_bounded_bom_scope(materialNumber, plannedDateFrom, plannedDateTo)
+    if not plannedDateFrom and not plannedDateTo:
+        plannedDateTo = _today_in_china()
+    has_scope_filter = _has_lrr_scope_filter(
+        materialNumber, productModel, base, customerId, serialNumbers, productionOrders, salesOrders
+    )
+    _validate_lrr_date_range(
+        plannedDateFrom,
+        plannedDateTo,
+        "计划日期",
+        require_scope_filter=not has_scope_filter,
+    )
+    _validate_lrr_date_range(
+        ngDateFrom,
+        ngDateTo,
+        "故障日期",
+        require_scope_filter=not has_scope_filter,
+    )
+    return LRRListQuery(
+        planned_date_from=plannedDateFrom,
+        planned_date_to=plannedDateTo,
+        ng_date_from=ngDateFrom,
+        ng_date_to=ngDateTo,
+        material_number=materialNumber,
+        product_models=tuple(sorted(set(productModel or []))),
+        bases=tuple(sorted(set(base or []))),
+        base_permissions=current_base_permissions(),
+        customer_ids=tuple(sorted(set(customerId or []))),
+        order_types=tuple(sorted(set(orderTypes or []))),
+        serial_numbers=tuple(sorted(set(serialNumbers or []))),
+        production_orders=tuple(sorted(set(productionOrders or []))),
+        sales_orders=tuple(sorted(set(salesOrders or []))),
+        sort_by=sortBy,
+        sort_dir=sortDir,
+    )
+
+
 @router.get("/list", response_model=LRRListResponse)
 @audit_log("QUERY", "lrr_list")
 async def get_lrr_list(
@@ -803,48 +872,33 @@ async def get_lrr_list(
     sortBy: str = "month",
     sortDir: str = "asc",
 ):
-    _require_bounded_bom_scope(materialNumber, plannedDateFrom, plannedDateTo)
-    if not plannedDateFrom and not plannedDateTo:
-        plannedDateTo = _today_in_china()
-    has_scope_filter = _has_lrr_scope_filter(
-        materialNumber, productModel, base, customerId, serialNumbers, productionOrders, salesOrders
-    )
-    _validate_lrr_date_range(
-        plannedDateFrom,
-        plannedDateTo,
-        "计划日期",
-        require_scope_filter=not has_scope_filter,
-    )
-    _validate_lrr_date_range(
-        ngDateFrom,
-        ngDateTo,
-        "故障日期",
-        require_scope_filter=not has_scope_filter,
-    )
-    query = LRRListQuery(
-        page=page,
-        limit=limit,
-        planned_date_from=plannedDateFrom,
-        planned_date_to=plannedDateTo,
-        ng_date_from=ngDateFrom,
-        ng_date_to=ngDateTo,
-        material_number=materialNumber,
-        product_models=tuple(sorted(set(productModel or []))),
-        bases=tuple(sorted(set(base or []))),
-        base_permissions=current_base_permissions(),
-        customer_ids=tuple(sorted(set(customerId or []))),
-        order_types=tuple(sorted(set(orderTypes or []))),
-        serial_numbers=tuple(sorted(set(serialNumbers or []))),
-        production_orders=tuple(sorted(set(productionOrders or []))),
-        sales_orders=tuple(sorted(set(salesOrders or []))),
-        sort_by=sortBy,
-        sort_dir=sortDir,
+    query = replace(
+        _lrr_query(
+            plannedDateFrom=plannedDateFrom, plannedDateTo=plannedDateTo,
+            ngDateFrom=ngDateFrom, ngDateTo=ngDateTo, materialNumber=materialNumber,
+            productModel=productModel, base=base, customerId=customerId, orderTypes=orderTypes,
+            serialNumbers=serialNumbers, productionOrders=productionOrders, salesOrders=salesOrders,
+            sortBy=sortBy, sortDir=sortDir,
+        ),
+        page=page, limit=limit,
     )
     cached_query = _canonical_lrr_cache_query(query)
     response, _ = await _load_lrr_list_for_request(request, cached_query)
     if response is None:
         return Response(status_code=499)
     return _paginate_response(response, query)
+
+
+@router.get("/export", response_model=LRRExportResponse)
+@audit_log("QUERY", "lrr_export")
+async def get_lrr_export(
+    request: Request,
+    query: Annotated[LRRListQuery, Depends(_lrr_query)],
+    month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
+):
+    del request
+    response, faults = await _load_snapshot(query, export_details=True, month=month)
+    return LRRExportResponse(materials=response.items, faults=faults)
 
 
 @router.get("/options", response_model=LRROptions)
@@ -885,6 +939,7 @@ async def get_lrr_filtered_orders(
         "计划日期",
         require_scope_filter=not has_scope_filter,
     )
+    diagnostics = LRRJoinDiagnostics()
     bom = await _load_filtered_bom(
         tuple(serialNumbers or []),
         tuple(productionOrders or []),
@@ -894,9 +949,8 @@ async def get_lrr_filtered_orders(
         bases=base,
         customer_ids=tuple(sorted(set(customerId or []))),
         order_types=tuple(sorted(set(orderTypes or []))),
-        include_order_metadata=True,
         exclude_rty_orders=False,
-        verify_order_exists=True,
+        diagnostics=diagnostics,
         month=month,
         planned_date_from=plannedDateFrom,
         planned_date_to=plannedDateTo,
@@ -920,6 +974,7 @@ async def get_lrr_filtered_orders(
         page=page,
         limit=limit,
         has_more=start + limit < len(items),
+        joins=diagnostics,
     )
 
 
@@ -966,6 +1021,7 @@ async def get_lrr_fault_details(
         "故障日期",
         require_scope_filter=not has_scope_filter,
     )
+    diagnostics = LRRJoinDiagnostics()
     bom = await _load_filtered_bom(
         tuple(serialNumbers or []),
         tuple(productionOrders or []),
@@ -975,34 +1031,28 @@ async def get_lrr_fault_details(
         bases=base,
         customer_ids=tuple(sorted(set(customerId or []))),
         order_types=tuple(sorted(set(orderTypes or []))),
-        include_order_metadata=True,
         exclude_rty_orders=True,
-        verify_order_exists=True,
+        diagnostics=diagnostics,
         month=month,
         planned_date_from=plannedDateFrom,
         planned_date_to=plannedDateTo,
     )
-    faults = await lrr_gateway.load_faults(
-        production_orders={str(row.get("AUFNR_1") or "") for row in bom},
-        sales_orders={str(row.get("VBELN_EX") or "") for row in bom},
-        # Keep detail/export records on the same planned-production period as
-        # the list aggregation. An explicit NG range remains an override for
-        # compatibility with the API contract.
-        date_from=ngDateFrom or plannedDateFrom,
-        date_to=ngDateTo or plannedDateTo,
-    )
-    selected_faults = _faults_in_selected_orders(
+    faults = await lrr_gateway.load_order_faults(
         bom,
-        _advanced_faults(faults, tuple(serialNumbers or [])),
-        tuple(orderTypes or productionOrders or salesOrders or serialNumbers or []),
+        diagnostics=diagnostics,
+        serial_numbers=advanced_filters.values(serialNumbers),
+        date_from=ngDateFrom,
+        date_to=ngDateTo,
+        include_details=True,
     )
     details = aggregate_lrr(
         bom,
-        selected_faults,
+        faults,
         include_source_fields=includeSourceFields,
+        diagnostics=diagnostics,
     )[1]
     return LRRFaultDetailsResponse(
-        items=details[:limit], total=len(details), truncated=len(details) > limit
+        items=details[:limit], total=len(details), truncated=len(details) > limit, joins=diagnostics
     )
 
 
@@ -1043,6 +1093,7 @@ async def get_lrr_usage_details(
         "故障日期",
         require_scope_filter=not has_scope_filter,
     )
+    diagnostics = LRRJoinDiagnostics()
     bom = await _load_filtered_bom(
         tuple(serialNumbers or []),
         tuple(productionOrders or []),
@@ -1052,11 +1103,12 @@ async def get_lrr_usage_details(
         bases=base,
         customer_ids=tuple(sorted(set(customerId or []))),
         order_types=tuple(sorted(set(orderTypes or []))),
-        include_order_metadata=True,
         exclude_rty_orders=True,
-        verify_order_exists=True,
+        diagnostics=diagnostics,
         month=month,
         planned_date_from=plannedDateFrom,
         planned_date_to=plannedDateTo,
     )
-    return _usage_by_order(bom, materialNumber, month)
+    response = _usage_by_order(bom, materialNumber, month)
+    response.joins = diagnostics
+    return response

@@ -1,6 +1,6 @@
 import type {
   LRRFilters,
-  LRRData,
+  LRRExportResponse,
   LRRFilteredOrdersResponse,
   LRRFaultDetail,
   LRRFaultDetailsResponse,
@@ -13,7 +13,6 @@ import { API_BASE_URL } from '../constants';
 
 const inFlightRequests = new Map<string, Promise<unknown>>();
 const completedRequests = new Map<string, { expiresAt: number; value: unknown }>();
-const LRR_PAGE_LIMIT = 500;
 const LRR_CACHE_TTL_MS = 5 * 60 * 1_000;
 const LRR_CACHE_MAX_ENTRIES = 12;
 let cacheGeneration = 0;
@@ -104,19 +103,9 @@ export const lrrApi = {
     return cachedRequest(url, () => requestJson<LRRListResponse>(url, { signal }));
   },
 
-  /** 获取筛选条件下的全部物料月度行 */
-  async getAllLRRData(filters: LRRFilters = {}): Promise<LRRData[]> {
-    const firstPage = await this.getLRRData(1, LRR_PAGE_LIMIT, filters);
-    const items = [...firstPage.items];
-    const totalPages = Math.ceil(firstPage.total / LRR_PAGE_LIMIT);
-    for (let page = 2; page <= totalPages; page += 1) {
-      const result = await this.getLRRData(page, LRR_PAGE_LIMIT, filters);
-      items.push(...result.items);
-    }
-    if (items.length < firstPage.total) {
-      throw new Error('物料 PN 明细分页数据不完整，请重试导出');
-    }
-    return items.slice(0, firstPage.total);
+  /** 同一次计算返回汇总和故障明细。 */
+  async getExport(filters: LRRFilters): Promise<LRRExportResponse> {
+    return requestJson<LRRExportResponse>(`${API_BASE_URL}/lrr/export${buildQuery(filters)}`);
   },
 
   /** 过滤器下拉枚举 */

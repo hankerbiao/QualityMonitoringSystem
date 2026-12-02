@@ -1,5 +1,6 @@
+import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 
 from app.api import lrr as lrr_api
 from app.api.lrr import (
@@ -31,6 +32,126 @@ def test_lrr_fault_details_include_station_repair_fields_and_order_model():
     assert (detail.faultPhenomenon, detail.repairAction, detail.station, detail.repairPerson, detail.repairTime) == (
         "现象", "措施", "OP210", "维修员", "20261029091214"
     )
+
+
+@pytest.mark.asyncio
+async def test_lrr_live_entry_points_move_bom_and_faults_with_the_current_order(monkeypatch):
+    gateway = lrr_api.lrr_gateway.data_gateway
+    planned = "2026-01-31"
+    calls = []
+
+    async def all_orders(**filters):
+        rows = [
+            {"aufnr": "1", "plannedStartDate": planned, "salesOrder": "9", "orderQuantity": 4},
+            {"aufnr": "2", "plannedStartDate": "2026-02-01", "salesOrder": "9"},
+            {"aufnr": "000000000002", "source": "KK", "plannedStartDate": "2026-03-01", "salesOrder": "9"},
+            {"aufnr": "3", "plannedStartDate": "", "salesOrder": "9"},
+        ]
+        if "productionOrder" in filters:
+            selected = set(filters["productionOrder"].split(","))
+            return [row for row in rows if str(row["aufnr"]).lstrip("0") in selected]
+        return [row for row in rows if filters["dateFrom"] <= row["plannedStartDate"] <= filters["dateTo"]]
+
+    async def all_bom_rows(**filters):
+        calls.append(("bom", filters))
+        assert filters == {
+            "productionOrder": "000000000001", "materialCode": "PN-1",
+            "require_bwart": True, "require_gstrs": False,
+        }
+        return [
+            {"id": "issue", "AUFNR_1": "000000000001", "VBELN_EX": "0009", "MATNR": "PN-1",
+             "MAKTX": "CPU", "MENGE_A": 12, "BWART": "261", "GSTRS": "", "GSTRS_DATE": "20260131"},
+            {"id": "return", "AUFNR_1": "1", "MATNR": "PN-1", "MENGE_A": 2, "BWART": "262",
+             "GSTRS": "2025-12-31"},
+            {"id": "conflict", "AUFNR_1": "1", "VBELN_EX": "10", "MATNR": "PN-1",
+             "MENGE_A": 99, "BWART": "261"},
+            {"id": "missing", "VBELN_EX": "9", "MATNR": "PN-1", "MENGE_A": 99, "BWART": "261"},
+        ]
+
+    async def fault_lookup(**filters):
+        calls.append(("links", filters))
+        assert set(filters["production_orders"]) == {"000000000001", "1"}
+        assert filters.get("date_from", "") == filters.get("date_to", "") == ""
+        assert "time_field" not in filters
+        return [{"productionOrder": "1", "serialNumber": sn} for sn in ("SN-A", "SN-B")]
+
+    async def fault_rows_by_sns(sns, **filters):
+        calls.append(("faults", filters))
+        assert sns == ["SN-A", "SN-B"]
+        assert filters.get("date_from", "") == filters.get("date_to", "") == ""
+        assert "time_field" not in filters
+        return [
+            {"AUFNR": "000000000001", "PCODE": "SN-A", "VBELN": "9", "MATNR": "PN-1", "GSTRS": "",
+             "ZDATE_WX": "2026-04-01", "ZNGWD3": "故障一"},
+            {"AUFNR": "1", "PCODE": "SN-B", "MATNR": "PN-1", "GSTRS": "2026-01-31"},
+            {"AUFNR": "2", "PCODE": "SN-A", "MATNR": "PN-1", "VBELN": "9"},
+            {"PCODE": "SN-A", "MATNR": "PN-1", "VBELN": "9"},
+            {"AUFNR": "1", "PCODE": "SN-B", "MATNR": "PN-1", "VBELN": "10"},
+            {"AUFNR": "1", "PCODE": "SN-B", "MATNR": "PN-2"},
+        ]
+
+    async def no_cache(_request, query):
+        return await lrr_api._load(query), "miss"
+
+    for name, mock in (
+        ("all_orders", all_orders), ("all_bom_rows", all_bom_rows),
+        ("fault_lookup", fault_lookup), ("fault_rows_by_sns", fault_rows_by_sns),
+    ):
+        monkeypatch.setattr(gateway, name, mock)
+    monkeypatch.setattr(lrr_api, "_load_lrr_list_for_request", no_cache)
+    filters = {
+        "plannedDateFrom": "2026-01-01", "plannedDateTo": "2026-02-28", "materialNumber": "PN-1",
+    }
+    before = await lrr_api.get_lrr_list.__wrapped__(None, page=1, limit=50, **filters)
+    planned = "2026-02-02"
+    after = await lrr_api.get_lrr_list.__wrapped__(None, page=1, limit=50, **filters)
+
+    for result, month in [(before, "2026-01"), (after, "2026-02")]:
+        assert [(row.month, row.issuedQuantity, row.faultCount) for row in result.items] == [(month, 10, 2)]
+        assert [(row.month, row.issuedQuantity, row.faultCount) for row in result.trend] == [(month, 10, 2)]
+        assert result.joins.orderConflicts == 1
+        assert result.joins.bomUnmatched == result.joins.bomConflicts == 1
+        assert result.joins.faultUnmatched == 2
+        assert result.joins.faultConflicts == 1
+        assert result.joins.faultMaterialUnmatched == 1
+    assert [name for name, _ in calls] == ["bom", "links", "faults"] * 2
+
+    app = FastAPI()
+    app.include_router(lrr_api.router, prefix="/lrr")
+    app.dependency_overrides[lrr_api.router.dependencies[0].dependency] = lambda: None
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        calls.clear()
+        export_result = await client.get("/lrr/export", params={**filters, "month": "2026-02"})
+        assert export_result.status_code == 200
+        exported = export_result.json()
+        assert [(r["month"], r["issuedQuantity"], r["faultCount"]) for r in exported["materials"]] == [
+            ("2026-02", 10, 2),
+        ]
+        assert [(r["month"], r["sn"]) for r in exported["faults"]] == [
+            ("2026-02", "SN-A"), ("2026-02", "SN-B"),
+        ]
+        assert exported["faults"][0]["raw"]["ZNGWD3"] == "故障一"
+        assert [name for name, _ in calls] == ["bom", "links", "faults"]
+        with monkeypatch.context() as limits:
+            limits.setattr(lrr_api, "MAX_LRR_EXPORT_ROWS", 1)
+            too_large = await client.get("/lrr/export", params=filters)
+        assert too_large.status_code == 413
+
+    details = await lrr_api.get_lrr_fault_details.__wrapped__(
+        None, month="2026-02", limit=50000, includeSourceFields=True, **filters,
+    )
+    assert [(row.month, row.sn) for row in details.items] == [("2026-02", "SN-A"), ("2026-02", "SN-B")]
+    assert details.items[0].raw["ZNGWD3"] == "故障一"
+    usage = await lrr_api.get_lrr_usage_details.__wrapped__(None, month="2026-02", **filters)
+    assert (usage.issuedQuantity, usage.returnedQuantity, usage.usageQuantity) == (12, 2, 10)
+    old_month = await lrr_api.get_lrr_usage_details.__wrapped__(None, month="2026-01", **filters)
+    assert old_month.items == []
+
+    missing = await lrr_api.get_lrr_list.__wrapped__(
+        None, page=1, limit=50, productionOrders=["2", "3", "4"], **filters,
+    )
+    assert missing.items == []
+    assert (missing.joins.orderConflicts, missing.joins.orderWithoutPlannedDate, missing.joins.orderMissing) == (1, 1, 1)
 
 
 def test_lrr_default_list_order_is_ascending_by_month():
@@ -114,7 +235,7 @@ def test_lrr_usage_response_does_not_load_faults():
 
 
 @pytest.mark.asyncio
-async def test_lrr_uses_planned_range_for_fault_lookup_without_ng_range(monkeypatch):
+async def test_lrr_list_links_faults_without_using_planned_range_as_fault_filter(monkeypatch):
     captured: dict[str, object] = {}
 
     async def load_bom(**_kwargs):
@@ -129,12 +250,12 @@ async def test_lrr_uses_planned_range_for_fault_lookup_without_ng_range(monkeypa
             }
         ]
 
-    async def load_faults(**kwargs):
+    async def load_faults(_bom, **kwargs):
         captured.update(kwargs)
         return []
 
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_faults", load_faults)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_bom", load_bom)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_faults", load_faults)
 
     await lrr_api._load(
         LRRListQuery(
@@ -144,8 +265,8 @@ async def test_lrr_uses_planned_range_for_fault_lookup_without_ng_range(monkeypa
         )
     )
 
-    assert captured["date_from"] == "2026-01-01"
-    assert captured["date_to"] == "2026-10-13"
+    assert captured["date_from"] is None
+    assert captured["date_to"] is None
     assert captured["include_details"] is False
 
 
@@ -169,7 +290,7 @@ async def test_lrr_summary_sums_planned_quantity_once_per_matching_order(monkeyp
             ]
         ]
 
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_bom", load_bom)
     query = LRRListQuery(page=1, limit=1)
     response = lrr_api._paginate_response(await lrr_api._load(query), query)
 
@@ -185,7 +306,7 @@ async def test_lrr_load_requests_rty_order_metadata_filter(monkeypatch):
         captured.update(kwargs)
         return []
 
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_bom", load_bom)
     await lrr_api._load(
         LRRListQuery(
             planned_date_from="2026-01-01",
@@ -194,23 +315,23 @@ async def test_lrr_load_requests_rty_order_metadata_filter(monkeypatch):
         )
     )
 
-    assert captured["include_order_metadata"] is True
+    assert captured["product_models"] == ["MODEL-1"]
     assert captured["exclude_rty_orders"] is True
 
 
 @pytest.mark.asyncio
-async def test_lrr_fault_details_uses_planned_range_without_ng_range(monkeypatch):
+async def test_lrr_fault_details_links_faults_without_using_planned_range_as_fault_filter(monkeypatch):
     captured: dict[str, object] = {}
 
     async def load_bom(**_kwargs):
         return [{"AUFNR_1": "1", "VBELN_EX": "", "GSTRS": "2026-09-15"}]
 
-    async def load_faults(**kwargs):
+    async def load_faults(_bom, **kwargs):
         captured.update(kwargs)
         return []
 
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_faults", load_faults)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_bom", load_bom)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_faults", load_faults)
 
     await lrr_api.get_lrr_fault_details(
         None,
@@ -221,8 +342,8 @@ async def test_lrr_fault_details_uses_planned_range_without_ng_range(monkeypatch
         limit=50000,
     )
 
-    assert captured["date_from"] == "2026-09-01"
-    assert captured["date_to"] == "2026-09-30"
+    assert captured["date_from"] is None
+    assert captured["date_to"] is None
 
 
 @pytest.mark.asyncio
@@ -237,14 +358,14 @@ async def test_lrr_uses_today_for_material_query_without_dates(monkeypatch):
         captured["bom"] = kwargs
         return []
 
-    async def load_faults(**kwargs):
+    async def load_faults(_bom, **kwargs):
         captured["faults"] = kwargs
         return []
 
     monkeypatch.setattr(lrr_api, "_today_in_china", lambda: "2026-11-02")
     monkeypatch.setattr(lrr_api, "_load_lrr_list_for_request", load_list)
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_faults", load_faults)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_bom", load_bom)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_faults", load_faults)
 
     await lrr_api.get_lrr_list(None, page=1, limit=50, materialNumber="PN-1")
     assert captured["query"].planned_date_from is None
@@ -253,7 +374,7 @@ async def test_lrr_uses_today_for_material_query_without_dates(monkeypatch):
     await lrr_api.get_lrr_fault_details(None, materialNumber="PN-1", month=None, limit=50000)
     assert captured["bom"]["planned_date_from"] is None
     assert captured["bom"]["planned_date_to"] == "2026-11-02"
-    assert captured["faults"]["date_to"] == "2026-11-02"
+    assert captured["faults"]["date_to"] is None
 
 
 @pytest.mark.asyncio
@@ -540,7 +661,7 @@ async def test_lrr_usage_details_loads_selected_material_month_and_filters(monke
         captured.update(kwargs)
         return [{"AUFNR_1": "1", "MATNR": "PN-1", "GSTRS": "20261010", "BWART": "261", "MENGE_A": 4}]
 
-    monkeypatch.setattr(lrr_api.lrr_gateway, "load_bom", load_bom)
+    monkeypatch.setattr(lrr_api.lrr_gateway, "load_order_bom", load_bom)
 
     response = await lrr_api.get_lrr_usage_details(
         None,
@@ -553,7 +674,7 @@ async def test_lrr_usage_details_loads_selected_material_month_and_filters(monke
     assert captured["material_number"] == "PN-1"
     assert captured["month"] == "2026-10"
     assert captured["bases"] == ["B1", "B2"]
-    assert captured["include_order_metadata"] is True
+    assert captured["exclude_rty_orders"] is True
     assert response.usageQuantity == 4
 
 

@@ -49,6 +49,35 @@ async def test_lrr_requires_sales_order_match_even_outside_metadata_date_scope(m
 
 
 @pytest.mark.asyncio
+async def test_open_ended_pn_scope_limits_order_lookup_and_uses_current_plan(monkeypatch):
+    from app.schemas.lrr import LRRJoinDiagnostics
+
+    gateway = lrr_gateway.data_gateway
+    postings = AsyncMock(return_value=[
+        {"AUFNR_1": "000000000001", "MATNR": "PN-1", "GSTRS": "", "BWART": "261"},
+        {"AUFNR_1": "2", "MATNR": "PN-1", "GSTRS": "2026-01-01", "BWART": "261"},
+        {"AUFNR_1": "3", "MATNR": "OTHER", "BWART": "261"},
+    ])
+    orders = AsyncMock(return_value=[
+        {"aufnr": "1", "plannedStartDate": "2026-02-02"},
+        {"aufnr": "2", "plannedStartDate": "2026-03-01"},
+    ])
+    monkeypatch.setattr(gateway, "all_bom_rows", postings)
+    monkeypatch.setattr(gateway, "all_orders", orders)
+    diagnostics = LRRJoinDiagnostics()
+    rows = await lrr_gateway.load_order_bom(
+        material_number="PN-1", planned_date_to="2026-02-28", diagnostics=diagnostics,
+        source_version="test-orders",
+    )
+    assert [(row["AUFNR_1"], row["GSTRS"]) for row in rows] == [("000000000001", "2026-02-02")]
+    assert diagnostics.bomUnmatched == 0
+    assert postings.await_args_list[0].kwargs == {
+        "materialCode": "PN-1", "require_bwart": True, "require_gstrs": False,
+    }
+    orders.assert_awaited_once_with(productionOrder="1,2", source_version="test-orders")
+
+
+@pytest.mark.asyncio
 async def test_lrr_bom_filters_multiple_order_types_using_order_metadata(monkeypatch):
     async def all_bom_rows(**_filters):
         return [{"id": str(i), "AUFNR_1": str(i), "GSTRS": "20260301", "MATNR": "PN", "MENGE_A": 1} for i in range(1, 5)]
@@ -157,8 +186,8 @@ async def test_lrr_filtered_order_rows_only_mark_reversals_on_requested_page(mon
     from app.api import lrr
 
     load_bom = AsyncMock(return_value=[
-        {"AUFNR_1": "1", "GSTRS": "20260302", "_order_missing": True},
-        {"AUFNR_1": "2", "GSTRS": "20260301", "_order_missing": True},
+        {"AUFNR_1": "1", "GSTRS": "20260302", "_order_status": "DLID"},
+        {"AUFNR_1": "2", "GSTRS": "20260301", "_order_status": "RELEASED"},
     ])
     reversed_orders = AsyncMock(return_value={"1", "2"})
     monkeypatch.setattr(lrr, "_load_filtered_bom", load_bom)
@@ -170,15 +199,6 @@ async def test_lrr_filtered_order_rows_only_mark_reversals_on_requested_page(mon
     assert response.items[0].productionOrder == "1"
     assert response.items[0].reversalFlag == "X"
     reversed_orders.assert_awaited_once_with({"1"})
-
-
-def test_lrr_order_type_filter_excludes_faults_without_verified_order():
-    from app.api.lrr import _faults_in_selected_orders
-
-    bom = [{"AUFNR_1": "1"}]
-    faults = [{"AUFNR": "1"}, {"AUFNR": "2"}, {"AUFNR": ""}]
-    assert _faults_in_selected_orders(bom, faults, ("PP01",)) == [faults[0]]
-    assert _faults_in_selected_orders(bom, faults, ()) == faults
 
 
 @pytest.mark.asyncio

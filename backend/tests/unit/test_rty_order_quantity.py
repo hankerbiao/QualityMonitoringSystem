@@ -100,7 +100,7 @@ async def test_station_rate_and_detail_respect_multiple_order_types(monkeypatch)
         for number in ("1", "2", "3")
     ]
     monkeypatch.setattr(rty_gateway.data_gateway, "all_orders", AsyncMock(return_value=orders))
-    monkeypatch.setattr(rty_gateway, "_station_records_in_range", AsyncMock(return_value=records))
+    monkeypatch.setattr(rty_gateway, "_station_records_for_orders", AsyncMock(return_value=records))
     monkeypatch.setattr(rty_gateway, "_station_repairs_for_sns", AsyncMock(return_value=[]))
     monkeypatch.setattr(rty_gateway, "_fault_sns_by_orders", AsyncMock(return_value={}))
     monkeypatch.setattr(rty_gateway, "_fault_sns_by_composite_groups", AsyncMock(return_value={}))

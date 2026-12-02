@@ -620,11 +620,17 @@ async def test_all_pages_handles_null_items(monkeypatch):
 async def test_station_repair_details_load_matching_full_fault_rows(monkeypatch):
     gateway = rty_gateway.data_gateway
     monkeypatch.setattr(
+        rty_gateway.data_gateway, "all_orders",
+        AsyncMock(return_value=[{
+            "aufnr": "P1", "plannedStartDate": "2026-05-15", "productionModel": "M-1",
+        }]),
+    )
+    monkeypatch.setattr(
         gateway,
         "all_station_rows",
         AsyncMock(return_value=[{
             "raw": {
-                "PCODE": "SN-1", "SPEC": "Line-OP205:装配",
+                "PCODE": "SN-1", "AUFNR": "P1", "SPEC": "Line-OP205:装配",
                 "MAKTX_TH": "M-1", "GSTRS": "20260515",
             }
         }]),
@@ -660,8 +666,14 @@ async def test_station_repair_details_load_matching_full_fault_rows(monkeypatch)
 @pytest.mark.asyncio
 async def test_station_repair_details_reject_missing_full_record(monkeypatch):
     monkeypatch.setattr(
+        rty_gateway.data_gateway, "all_orders",
+        AsyncMock(return_value=[{
+            "aufnr": "P1", "plannedStartDate": "2026-05-15", "productionModel": "M-1",
+        }]),
+    )
+    monkeypatch.setattr(
         rty_gateway.data_gateway, "all_station_rows",
-        AsyncMock(return_value=[{"raw": {"PCODE": "SN-1", "SPEC": "OP205", "GSTRS": "20260515"}}]),
+        AsyncMock(return_value=[{"raw": {"PCODE": "SN-1", "AUFNR": "P1", "SPEC": "OP205", "GSTRS": "20260515"}}]),
     )
     monkeypatch.setattr(
         rty_gateway.data_gateway, "fault_rows_by_sns",
@@ -681,13 +693,19 @@ async def test_station_repair_details_reject_missing_full_record(monkeypatch):
 async def test_station_detail_repairs_use_the_same_local_station_match_as_summary(monkeypatch):
     gateway = rty_gateway.data_gateway
     monkeypatch.setattr(
+        rty_gateway.data_gateway, "all_orders",
+        AsyncMock(return_value=[{
+            "aufnr": "P1", "plannedStartDate": "2026-05-15", "productionModel": "M-1",
+        }]),
+    )
+    monkeypatch.setattr(
         gateway,
         "all_station_rows",
         AsyncMock(
             return_value=[
                 {
                     "raw": {
-                        "PCODE": "SN-1",
+                        "PCODE": "SN-1", "AUFNR": "P1",
                         "SPEC": "Line-OP205:装配",
                         "MAKTX_TH": "M-1",
                         "GSTRS": "20260515",
@@ -701,7 +719,7 @@ async def test_station_detail_repairs_use_the_same_local_station_match_as_summar
         return_value=[
             {
                 "raw": {
-                    "PCODE": "SN-1",
+                    "PCODE": "SN-1", "AUFNR": "P1",
                     "ZNGGZ": "Line-OP205:装配",
                     "GSTRS": "20260515",
                     "ZDATE_WX": "20260702",
@@ -724,12 +742,18 @@ async def test_station_detail_repairs_use_the_same_local_station_match_as_summar
     assert [row.sn for row in rows] == ["SN-1"]
     assert rows[0].passDate == "20260515"
     assert faults.await_args.kwargs["station"] == ""
-    assert faults.await_args.kwargs["time_field"] == "planned"
+    assert "time_field" not in faults.await_args.kwargs
 
 
 @pytest.mark.asyncio
 async def test_station_input_details_include_matching_fault_fields(monkeypatch):
     gateway = rty_gateway.data_gateway
+    monkeypatch.setattr(
+        rty_gateway.data_gateway, "all_orders",
+        AsyncMock(return_value=[{
+            "aufnr": "P1", "plannedStartDate": "2026-05-15", "productionModel": "M-1",
+        }]),
+    )
     monkeypatch.setattr(
         gateway,
         "all_station_rows",
@@ -737,7 +761,7 @@ async def test_station_input_details_include_matching_fault_fields(monkeypatch):
             return_value=[
                 {
                     "raw": {
-                        "PCODE": "SN-1",
+                        "PCODE": "SN-1", "AUFNR": "P1",
                         "SPEC": "Line-OP205:装配",
                         "MAKTX_TH": "M-1",
                         "GSTRS": "20260515",
@@ -745,7 +769,7 @@ async def test_station_input_details_include_matching_fault_fields(monkeypatch):
                 },
                 {
                     "raw": {
-                        "PCODE": "SN-2",
+                        "PCODE": "SN-2", "AUFNR": "P1",
                         "SPEC": "Line-OP205:装配",
                         "MAKTX_TH": "M-1",
                         "GSTRS": "20260516",
@@ -758,11 +782,11 @@ async def test_station_input_details_include_matching_fault_fields(monkeypatch):
         return_value=[
             {
                 "raw": {
-                    "PCODE": "SN-1",
+                    "PCODE": "SN-1", "AUFNR": "P1",
                     "ZNGGZ": "Line-OP205:装配",
                     "ZNGWD": "F-001",
                     "ZWXWD": "装配异常",
-                    "GSTRS": "20260520",
+                    "GSTRS": "",
                     "ZDATE_WX": "20260720",
                     "ZTIME": "103000",
                     "ZUSER": "tester",
@@ -770,7 +794,7 @@ async def test_station_input_details_include_matching_fault_fields(monkeypatch):
             },
             {
                 "raw": {
-                    "PCODE": "SN-2",
+                    "PCODE": "SN-2", "AUFNR": "P1",
                     "ZNGGZ": "Line-OP210:测试",
                     "ZNGWD": "F-002",
                     "ZWXWD": "其他工位异常",
@@ -798,57 +822,53 @@ async def test_station_input_details_include_matching_fault_fields(monkeypatch):
     assert rows[1].defectCode == ""
     assert rows[1].description == ""
     assert faults.await_args.kwargs == {
-        "date_from": "20260501",
-        "date_to": "20260531",
+        "date_from": "",
+        "date_to": "",
         "station": "",
-        "time_field": "planned",
     }
 
 
 @pytest.mark.asyncio
-async def test_station_rates_filter_input_by_gstrs_not_actual_pass_time(monkeypatch):
+async def test_station_population_uses_current_order_month_after_reschedule(monkeypatch):
     gateway = rty_gateway.data_gateway
-    station_rows = AsyncMock(
-        return_value=[
-            {
-                "PCODE": "SN-IN",
-                "AUFNR": "ORDER-1",
-                "SPEC": "Line-OP205:装配",
-                "MAKTX_TH": "M-1",
-                "GSTRS": "20260515",
-                "ACTUAL_START_TIME": "20260615 08:00:00",
-            },
-            {
-                "PCODE": "SN-OUT",
-                "AUFNR": "ORDER-1",
-                "SPEC": "Line-OP205:装配",
-                "MAKTX_TH": "M-1",
-                "GSTRS": "20260615",
-                "ACTUAL_START_TIME": "20260515 08:00:00",
-            },
+    order = {"aufnr": "1", "plannedStartDate": "2026-05-15", "orderQuantity": 2, "productionModel": "M-1"}
+    orders = AsyncMock(return_value=[order])
+    records = AsyncMock(return_value=[
+        {"PCODE": sn, "AUFNR": production, "SPEC": station, "MAKTX_TH": "M-1",
+         "GSTRS": "20260515", "ACTUAL_START_TIME": "20260515 08:00:00"}
+        for sn, production, station in [
+            ("A", "000000000001", "OP200"), ("A", "1", "OP205"),
+            ("B", "1", "OP205"), ("OTHER-ORDER", "2", "OP205"),
         ]
-    )
-    monkeypatch.setattr(gateway, "all_station_rows", station_rows)
-    monkeypatch.setattr(
-        gateway,
-        "all_orders",
-        AsyncMock(return_value=[{"aufnr": "ORDER-1", "plannedStartDate": "2026-05-15", "orderQuantity": 1, "productionModel": "M-1"}]),
-    )
-    monkeypatch.setattr(rty_gateway, "_faults_for_sns", AsyncMock(return_value=[]))
-    monkeypatch.setattr(rty_gateway, "_fault_sns_by_orders", AsyncMock(return_value={}))
-    monkeypatch.setattr(rty_gateway, "_fault_sns_by_composite_groups", AsyncMock(return_value={}))
+    ])
+    monkeypatch.setattr(gateway, "all_orders", orders)
+    monkeypatch.setattr(gateway, "all_station_rows", records)
+    monkeypatch.setattr(rty_gateway, "_station_repairs_for_sns", AsyncMock(return_value=[
+        {"AUFNR": "000000000001", "PCODE": "B", "ZNGGZ": "OP205", "GSTRS": "20260515"},
+    ]))
+    monkeypatch.setattr(rty_gateway, "_fault_sns_by_orders", AsyncMock(return_value={"1": {"B"}}))
 
-    rows = await rty_gateway.station_rates(
-        "2026-05-01", "2026-05-31", product_model="M-1", group_by="productModel"
-    )
+    may = ("2026-05-01", "2026-05-31")
+    june = ("2026-06-01", "2026-06-30")
+    filters = {"product_model": "M-1", "group_by": "productModel"}
+    before = await rty_gateway.station_rates(*may, **filters)
+    order["plannedStartDate"] = "2026-06-03"
+    assert await rty_gateway.station_rates(*may, **filters) == []
+    assert records.await_count == 1
+    after = await rty_gateway.station_rates(*june, **filters)
 
-    assert [(row.dimensionValue, row.stationCode, row.inputCount) for row in rows] == [
-        ("M-1", "OP205", 1)
+    assert [(row.stationCode, row.inputCount, row.defectCount) for row in before] == [
+        ("OP200", 1, 0), ("OP205", 2, 1),
     ]
-    assert station_rows.await_args.kwargs["timeField"] == "planned"
-    assert station_rows.await_args.kwargs["dateFrom"] == "2026-05-01"
-    assert station_rows.await_args.kwargs["dateTo"] == "2026-05-31"
-    assert "productModel" not in station_rows.await_args.kwargs
+    assert before == after
+    assert orders.await_args.kwargs["dateFrom"] == "2026-06-01"
+    assert orders.await_args.kwargs["dateTo"] == "2026-06-30"
+    records.assert_awaited_with(productionOrder="1", sn="", required_fields=("AUFNR",), require_gstrs=False)
+
+    defects = await rty_gateway.station_details("OP205", *june, "defect", **filters)
+    assert [item.sn for item in defects] == ["B"]
+    missing = await rty_gateway.station_missing_details(*june, ["OP200", "OP205"], **filters)
+    assert [item.sn for item in missing] == ["B"]
 
 
 @pytest.mark.asyncio
@@ -975,18 +995,20 @@ async def test_station_rates_excludes_l6_orders_from_normal_scope_without_statio
 
 
 @pytest.mark.asyncio
-async def test_station_rates_excludes_rows_without_gstrs(monkeypatch):
+async def test_station_rates_accepts_selected_order_passes_without_station_gstrs(monkeypatch):
     gateway = rty_gateway.data_gateway
     station_rows = AsyncMock(
         return_value=[
             {
                 "PCODE": "SN-IN",
+                "AUFNR": "ORDER-1",
                 "SPEC": "Line-OP205:装配",
                 "MAKTX_TH": "M-1",
                 "ACTUAL_START_TIME": "2026-05-15 08:00:00",
             },
             {
                 "PCODE": "SN-OUT",
+                "AUFNR": "ORDER-1",
                 "SPEC": "Line-OP205:装配",
                 "MAKTX_TH": "M-1",
                 "ACTUAL_START_TIME": "2026-06-15 08:00:00",
@@ -994,49 +1016,22 @@ async def test_station_rates_excludes_rows_without_gstrs(monkeypatch):
         ]
     )
     monkeypatch.setattr(gateway, "all_station_rows", station_rows)
-    monkeypatch.setattr(gateway, "all_orders", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        gateway,
+        "all_orders",
+        AsyncMock(return_value=[
+            {"aufnr": "ORDER-1", "plannedStartDate": "2026-05-15", "productionModel": "M-1"},
+        ]),
+    )
     monkeypatch.setattr(rty_gateway, "_faults_for_sns", AsyncMock(return_value=[]))
+    monkeypatch.setattr(rty_gateway, "_fault_sns_by_orders", AsyncMock(return_value={}))
 
     rows = await rty_gateway.station_rates(
         "2026-05-01", "2026-05-31", product_model="M-1", group_by="productModel"
     )
 
-    assert rows == []
-    assert station_rows.await_args.kwargs["dateFrom"] == "2026-05-01"
-
-
-@pytest.mark.asyncio
-async def test_station_repairs_filter_by_repair_table_gstrs_not_repair_date(monkeypatch):
-    repairs = AsyncMock(
-        return_value=[
-            {
-                "raw": {
-                    "PCODE": "SN-IN",
-                    "GSTRS": "20260520",
-                    "ZDATE_WX": "20260720",
-                }
-            },
-            {
-                "raw": {
-                    "PCODE": "SN-OUT",
-                    "GSTRS": "20260720",
-                    "ZDATE_WX": "20260520",
-                }
-            },
-        ]
-    )
-    monkeypatch.setattr(rty_gateway, "_faults_for_sns", repairs)
-
-    rows = await rty_gateway._station_repairs_for_sns(
-        {"SN-IN", "SN-OUT"}, date_from="20260501", date_to="20260531"
-    )
-
-    assert [row["raw"]["PCODE"] for row in rows] == ["SN-IN"]
-    assert repairs.await_args.kwargs == {
-        "date_from": "20260501",
-        "date_to": "20260531",
-        "time_field": "planned",
-    }
+    assert [(row.stationCode, row.inputCount) for row in rows] == [("OP205", 2)]
+    assert station_rows.await_args.kwargs["require_gstrs"] is False
 
 
 @pytest.mark.asyncio
@@ -1074,9 +1069,9 @@ async def test_station_rates_deduplicates_matching_repair_sns(monkeypatch):
         "_faults_for_sns",
         AsyncMock(
             return_value=[
-                {"PCODE": "SN-1", "ZNGGZ": "Line-OP205:装配", "GSTRS": "20260520"},
-                {"PCODE": "SN-1", "ZNGGZ": "Line-OP205:装配", "GSTRS": "20260520"},
-                {"PCODE": "SN-2", "ZNGGZ": "Line-OP205:装配", "GSTRS": "20260521"},
+                {"PCODE": "SN-1", "AUFNR": "ORDER-1", "ZNGGZ": "Line-OP205:装配", "GSTRS": "20260520"},
+                {"PCODE": "SN-1", "AUFNR": "ORDER-1", "ZNGGZ": "Line-OP205:装配", "GSTRS": "20260520"},
+                {"PCODE": "SN-2", "AUFNR": "ORDER-1", "ZNGGZ": "Line-OP205:装配", "GSTRS": "20260521"},
             ]
         ),
     )
@@ -1128,8 +1123,8 @@ async def test_station_rates_uses_repair_ng_station_without_same_sn_pass_row(mon
         "_faults_for_sns",
         AsyncMock(
             return_value=[
-                {"PCODE": "SN-1", "ZNGGZ": "Line-OP215:综检", "GSTRS": "20260520"},
-                {"PCODE": "SN-1", "ZNGGZ": "Line-OP215:综检", "GSTRS": "20260520"},
+                {"PCODE": "SN-1", "AUFNR": "ORDER-1", "ZNGGZ": "Line-OP215:综检", "GSTRS": "20260520"},
+                {"PCODE": "SN-1", "AUFNR": "ORDER-1", "ZNGGZ": "Line-OP215:综检", "GSTRS": "20260520"},
             ]
         ),
     )
@@ -1144,6 +1139,45 @@ async def test_station_rates_uses_repair_ng_station_without_same_sn_pass_row(mon
     assert by_station["OP215"].inputCount == 1
     assert by_station["OP215"].defectCount == 1
     assert by_station["OP215"].passRate == 0
+
+
+@pytest.mark.asyncio
+async def test_station_rates_and_details_join_undated_repairs_by_order_and_sn(monkeypatch):
+    gateway = rty_gateway.data_gateway
+    monkeypatch.setattr(gateway, "all_orders", AsyncMock(return_value=[
+        {"aufnr": order, "plannedStartDate": "2026-11-24", "orderQuantity": 3, "productionModel": "6210 C21"}
+        for order in ["1", "2"]
+    ]))
+    monkeypatch.setattr(gateway, "all_station_rows", AsyncMock(return_value=[
+        {"AUFNR": order, "PCODE": sn, "LINE_CODE": "Line-OP210:压测",
+         "MAKTX_TH": "6210 C21", "GSTRS": "20261124"}
+        for order, sn in [("1", "A"), ("000000000001", "A"), ("1", "B"), ("2", "C"), ("2", "D")]
+    ]))
+    candidates = [
+        {"AUFNR": "000000000001", "PCODE": "A", "ZNGGZ": "Line-OP210:压测", "GSTRS": "20261122"},
+        {"AUFNR": "1", "PCODE": "A", "ZNGGZ": "OP210", "GSTRS": ""},
+        {"AUFNR": "1", "PCODE": "B", "ZNGGZ": "OP210", "ZDATE_WX": "20261201"},
+        {"AUFNR": "1", "PCODE": "C", "ZNGGZ": "OP210"},
+        {"AUFNR": "3", "PCODE": "C", "ZNGGZ": "OP210"},
+        {"PCODE": "D", "ZNGGZ": "OP210"},
+        {"AUFNR": "2", "PCODE": "D", "ZNGGZ": "OP999"},
+    ]
+    repairs = AsyncMock(return_value=candidates)
+    monkeypatch.setattr(gateway, "fault_rows_by_sns", repairs)
+    monkeypatch.setattr(rty_gateway, "_fault_sns_by_orders", AsyncMock(return_value={"1": {"A", "B", "C"}}))
+
+    filters = {"product_model": "6210 C21", "group_by": "productModel"}
+    rows = await rty_gateway.station_rates("2026-11-23", "2026-11-24", **filters)
+
+    assert [(row.inputCount, row.defectCount, row.passRate) for row in rows] == [(4, 2, 50)]
+    assert (rows[0].totalInputCount, rows[0].totalDefectCount) == (6, 3)
+    assert rows[0].unmatchedDefectCount == 3
+    repairs.assert_awaited_once_with(["A", "B", "C", "D"], date_from="", date_to="", station="")
+
+    details = await rty_gateway.station_details(
+        "OP210", "2026-11-23", "2026-11-24", "defect", dimension_value="6210 C21", **filters
+    )
+    assert [row.sn for row in details] == ["A", "A", "B"]
 
 
 @pytest.mark.asyncio
@@ -1295,7 +1329,7 @@ async def test_station_rty_matches_cycle_for_repairs_outside_selected_order_date
             ]
         ),
     )
-    station_repairs = AsyncMock(return_value=[{"PCODE": "SN-IN", "ZNGGZ": "OP205"}])
+    station_repairs = AsyncMock(return_value=[{"AUFNR": "000000000001", "PCODE": "SN-IN", "ZNGGZ": "OP205"}])
     monkeypatch.setattr(rty_gateway, "_station_repairs_for_sns", station_repairs)
 
     cycle_rows = await rty_gateway._build_cycle_data("normal", None, {}, "2026-10-05", "2026-10-11")
@@ -1322,7 +1356,7 @@ async def test_station_rty_matches_cycle_for_repairs_outside_selected_order_date
     ])
     assert station_rows[0].inputCount == 1
     assert station_rows[0].defectCount == 1
-    station_repairs.assert_awaited_once_with({"SN-IN"}, date_from="20261005", date_to="20261011")
+    station_repairs.assert_awaited_once_with({"SN-IN"})
 
 
 @pytest.mark.asyncio
@@ -1507,39 +1541,34 @@ async def test_station_rates_customer_filter_scopes_station_and_rty_counts(monke
 
 
 @pytest.mark.asyncio
-async def test_station_rates_splits_full_year_into_month_windows(monkeypatch):
+async def test_station_rates_batches_selected_orders_without_station_date_windows(monkeypatch):
     gateway = rty_gateway.data_gateway
-    calls: list[dict[str, str]] = []
+    order_ids = [f"ORDER-{index:03d}" for index in range(205)]
+    calls = []
 
     async def all_station_rows(**filters):
-        calls.append(filters)
+        assert "dateFrom" not in filters and "dateTo" not in filters
+        production_orders = filters["productionOrder"].split(",")
+        calls.append(production_orders)
         return [
-            {
-                "PCODE": f"SN-{filters['dateFrom']}",
-                "AUFNR": f"ORDER-{filters['dateFrom']}",
-                "SPEC": "Line-OP10:Assembly",
-                "MAKTX_TH": "M-1",
-                "GSTRS": filters["dateFrom"].replace("-", "") + "15",
-                "IF_L6": "",
-            }
+            {"PCODE": f"SN-{order}", "AUFNR": order, "SPEC": "OP10", "MAKTX_TH": "M-1"}
+            for order in production_orders
         ]
 
     monkeypatch.setattr(gateway, "all_station_rows", all_station_rows)
-    monkeypatch.setattr(gateway, "all_orders", AsyncMock(return_value=[{
-        "aufnr": f"ORDER-{date}", "plannedStartDate": date, "orderQuantity": 1, "productionModel": "M-1",
-    } for date in [f"2025-{month:02d}-01" for month in range(1, 13)]]))
+    monkeypatch.setattr(gateway, "all_orders", AsyncMock(return_value=[
+        {"aufnr": order, "plannedStartDate": "2025-10-01", "orderQuantity": 1, "productionModel": "M-1"}
+        for order in order_ids
+    ]))
     monkeypatch.setattr(rty_gateway, "_faults_for_sns", AsyncMock(return_value=[]))
     monkeypatch.setattr(rty_gateway, "_fault_sns_by_orders", AsyncMock(return_value={}))
-    monkeypatch.setattr(rty_gateway, "_fault_sns_by_composite_groups", AsyncMock(return_value={}))
     rows = await rty_gateway.station_rates(
         "2025-01-01", "2025-12-31", group_by="productModel"
     )
 
-    assert len(calls) == 12
-    assert calls[0]["dateFrom"] == "2025-01-01"
-    assert calls[-1]["dateTo"] == "2025-12-31"
-    assert len(rows) == 1
-    assert rows[0].inputCount == 12
+    assert sorted(map(len, calls)) == [5, 100, 100]
+    assert {order for batch in calls for order in batch} == set(order_ids)
+    assert [(row.inputCount, row.totalInputCount) for row in rows] == [(205, 205)]
 
 
 @pytest.mark.asyncio

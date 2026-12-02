@@ -33,16 +33,6 @@ const hasSearchCriteria = (candidate: LRRFilters) => FILTER_KEYS.some((key) => {
   const value = candidate[key];
   return Array.isArray(value) ? value.some((item) => Boolean(item?.trim())) : Boolean(value);
 });
-const filtersKey = (candidate: LRRFilters) => JSON.stringify({
-  ...candidate,
-  customerIds: [...(candidate.customerIds ?? [])].sort(),
-  productModels: [...(candidate.productModels ?? [])].sort(),
-  bases: [...(candidate.bases ?? [])].sort(),
-  orderTypes: [...(candidate.orderTypes ?? [])].sort(),
-  serialNumbers: [...(candidate.serialNumbers ?? [])].sort(),
-  productionOrders: [...(candidate.productionOrders ?? [])].sort(),
-  salesOrders: [...(candidate.salesOrders ?? [])].sort(),
-});
 
 function plannedMonthBounds(month: string): { from: string; to: string } | null {
   const match = /^(\d{4})-(\d{2})$/.exec(month);
@@ -501,7 +491,6 @@ export default function LRRPage() {
   const [error, setError] = useState<ApiRequestError | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<ApiRequestError | null>(null);
-  const [loadedQueryKey, setLoadedQueryKey] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const sequence = useRef(0);
@@ -538,7 +527,6 @@ export default function LRRPage() {
       if (current === sequence.current) {
         setResponse(result);
         setPage(result.page);
-        setLoadedQueryKey(filtersKey(nextFilters));
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -556,7 +544,6 @@ export default function LRRPage() {
     setFilters(next);
     setPage(1);
     setError(null);
-    setLoadedQueryKey(null);
     if (!hasSearchCriteria(next)) {
       sequence.current += 1;
       queryController.current?.abort();
@@ -588,7 +575,6 @@ export default function LRRPage() {
     setSearched(false);
     setError(null);
     setExportError(null);
-    setLoadedQueryKey(null);
     setLoading(false);
     setPage(1);
   }, []);
@@ -692,15 +678,9 @@ export default function LRRPage() {
     setExporting(true);
     setExportError(null);
     try {
-      const reuseLoadedList = response
-        && loadedQueryKey === filtersKey(filters)
-        && response.items.length >= response.total;
-      const [faultResult, materialItems] = await Promise.all([
-        lrrApi.getFaultDetails(filters, 50000, true),
-        reuseLoadedList ? Promise.resolve(response.items.slice(0, response.total)) : lrrApi.getAllLRRData(filters),
-      ]);
-      const faultRows = faultResult.items.map(toLrrFaultExportRow);
-      const summaryRows = materialItems.map((item) => ({
+      const { faults, materials } = await lrrApi.getExport(filters);
+      const faultRows = faults.map(toLrrFaultExportRow);
+      const summaryRows = materials.map((item) => ({
         月份: item.month,
         物料PN: displayMaterialNumber(item.materialNumber),
         完整物料PN: item.materialNumber,

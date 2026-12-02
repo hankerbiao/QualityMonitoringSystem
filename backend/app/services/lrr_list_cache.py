@@ -35,7 +35,8 @@ def _utc_now() -> datetime:
 class LRRListQuery:
     # Bump when the aggregation semantics change so Mongo never serves a
     # response calculated by an incompatible version of the code.
-    cache_version: str = "gstrs-month-v25-machine-quantity"
+    cache_version: str = "sales-order-planned-date-v26"
+    order_source_version: str | None = None
     page: int = 1
     limit: int = 50
     planned_date_from: str | None = None

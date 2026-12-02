@@ -28,7 +28,7 @@ from app.schemas.rty import (
 )
 from app.services.async_ttl_cache import AsyncTTLCache
 from app.services.data_gateway_client import DataGatewayError, data_gateway
-from app.services.lrr_normalization import compact_date, source_data
+from app.services.lrr_normalization import source_data
 from app.services.pn_order_filter import is_excluded_order, reversed_orders
 from app.services.rty_shared import (
     COMPOSITE_MODEL_ITEMS,
@@ -316,28 +316,22 @@ async def _faults_for_sns(
     return [row for batch in batches for row in batch]
 
 
-def _repair_gstrs_date(row: dict[str, Any]) -> str:
-    raw = _raw(row)
-    nested = raw.get("data") if isinstance(raw.get("data"), dict) else raw
-    return str(nested.get("GSTRS") or raw.get("GSTRS") or "").strip()
+async def _station_repairs_for_sns(sns: set[str]) -> list[dict[str, Any]]:
+    # The selected production orders determine the reporting period. A repair's
+    # copied GSTRS may be stale or missing even when its order and SN match.
+    return await _faults_for_sns(sns, time_field="")
 
 
-async def _station_repairs_for_sns(
-    sns: set[str], *, date_from: str, date_to: str
-) -> list[dict[str, Any]]:
-    """Return station repairs whose planned start (GSTRS) is in range."""
-    rows = await _faults_for_sns(
-        sns,
-        date_from=date_from,
-        date_to=date_to,
-        time_field="planned",
+def _station_order_sn(raw: dict[str, Any]) -> tuple[str, str]:
+    return normalize_order(raw.get("AUFNR")), str(raw.get("PCODE") or "").strip()
+
+
+def _station_code(item: dict[str, Any], raw: dict[str, Any]) -> str:
+    code = (
+        item.get("stationCode") or raw.get("LINE_CODE") or raw.get("SPEC")
+        or raw.get("OPERATION") or ""
     )
-    return [
-        row
-        for row in rows
-        if (planned_date := compact_date(_repair_gstrs_date(row)))
-        and date_from <= planned_date <= date_to
-    ]
+    return normalize_station_code(str(code))
 
 
 async def _faults_for_orders(
@@ -839,18 +833,6 @@ def _matches_station_filters(
     return not dimension_value or _station_dimension_value(raw, group_by) == dimension_value
 
 
-def _station_rows_in_planned_range(
-    records: list[dict[str, Any]], start: str, end: str
-) -> list[dict[str, Any]]:
-    """Keep station samples whose planned start date (GSTRS) is in range."""
-    result = []
-    for item in records:
-        planned_date = compact_date(_station_gstrs_date(item))
-        if planned_date and start <= planned_date <= end:
-            result.append(item)
-    return result
-
-
 def _station_gstrs_date(item: dict[str, Any]) -> str:
     raw = _raw(item)
     nested = raw.get("data") if isinstance(raw.get("data"), dict) else raw
@@ -917,7 +899,38 @@ async def _station_records_in_range(
     return list(unique.values())
 
 
-async def station_rates(
+async def _station_records_for_orders(
+    production_orders: set[str], *, serial_number: str | None,
+) -> list[dict[str, Any]]:
+    """Find passes for the date-scoped order cohort without using station dates."""
+    order_values = sorted(production_orders)
+    batch_size = 100
+    semaphore = asyncio.Semaphore(data_gateway.query_concurrency)
+
+    async def read_batch(batch: list[str]) -> list[dict[str, Any]]:
+        try:
+            async with semaphore:
+                return await data_gateway.all_station_rows(
+                    productionOrder=",".join(batch),
+                    sn=serial_number or "",
+                    required_fields=("AUFNR",),
+                    require_gstrs=False,
+                )
+        except DataGatewayError as exc:
+            if len(batch) == 1 or exc.code not in {"QUERY_TOO_LARGE", "DATA_GATEWAY_TIMEOUT"}:
+                raise
+            middle = len(batch) // 2
+            left, right = await asyncio.gather(read_batch(batch[:middle]), read_batch(batch[middle:]))
+            return left + right
+
+    batches = await asyncio.gather(*(
+        read_batch(order_values[index : index + batch_size])
+        for index in range(0, len(order_values), batch_size)
+    ))
+    return [item for batch in batches for item in batch]
+
+
+async def _station_population(
     date_from: str | None,
     date_to: str | None,
     serial_number: str | None = None,
@@ -934,9 +947,11 @@ async def station_rates(
     serial_numbers: list[str] | None = None,
     production_orders: list[str] | None = None,
     sales_orders: list[str] | None = None,
-) -> list[StationPassRate]:
+    dimension_value: str | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
+    """Use the same eligible orders and station records for rates and details."""
     if current_base_permissions() == ():
-        return []
+        return [], [], set()
     from app.services import advanced_filters
 
     start, end = _date_range(date_from, date_to)
@@ -959,16 +974,8 @@ async def station_rates(
         "overseas": "true" if overseas else "",
         "orderTypes": ",".join(order_types or []),
     }
-    if selected_customers or selected_models or selected_bases:
-        orders = await _orders(order_filters)
-        records = None
-    else:
-        records, orders = await asyncio.gather(
-            _station_records_in_range(start, end, serial_number=serial_number),
-            _orders(order_filters),
-        )
     orders = [
-        row for row in orders
+        row for row in await _orders(order_filters)
         if advanced_filters.order_matches(row["aufnr"], row["data"].get("VBELN"), production_values, sales_values)
         and (not selected_models or str(row["data"].get("MAKTX_TH") or "").strip() in selected_models)
         and (not selected_bases or str(row["data"].get("LGORT") or "").strip() in selected_bases)
@@ -979,61 +986,73 @@ async def station_rates(
             or include_empty_customer and not str(row["data"].get("KID") or "").strip()
         )
     ]
-    if records is None:
-        records = await _station_records_in_range(
-            start,
-            end,
-            serial_number=serial_number,
-            production_orders={normalize_order(row["aufnr"]) for row in orders if normalize_order(row["aufnr"])},
-        )
-    records = _station_rows_in_planned_range(records, start, end)
-    if serial_values:
-        records = [item for item in records if str(_raw(item).get("PCODE") or "").strip() in serial_values]
-    if serial_values:
-        selected_orders = {normalize_order(_raw(item).get("AUFNR")) for item in records}
-        orders = [row for row in orders if normalize_order(row["aufnr"]) in selected_orders]
     # Station projections may omit IF_L6 and other order attributes. Use the
     # filtered RTY order set as the source of truth for every scope so missing
     # station fields cannot admit records from a different order population.
     scope_orders = {
         normalize_order(row["aufnr"]) for row in orders if normalize_order(row["aufnr"])
     }
+    records = await _station_records_for_orders(scope_orders, serial_number=serial_number)
+    scoped_records = [
+        item for item in records
+        if (not serial_values or _station_order_sn(_raw(item))[1] in serial_values)
+        and _matches_station_filters(
+            _raw(item),
+            serial_number=serial_number,
+            product_models=list(selected_models),
+            bases=list(selected_bases),
+            customers=list(selected_customers),
+            group_by=group_by,
+            order_scope=order_scope,
+            scope_orders=scope_orders,
+            dimension_value=dimension_value,
+        )
+    ]
+    if serial_values:
+        selected_orders = {_station_order_sn(_raw(item))[0] for item in scoped_records}
+        orders = [row for row in orders if normalize_order(row["aufnr"]) in selected_orders]
+    return orders, scoped_records, serial_values
 
-    by_station: dict[tuple[str, str], dict[str, Any]] = {}
-    sn_dimensions: dict[str, set[str]] = defaultdict(set)
+
+async def station_rates(
+    date_from: str | None,
+    date_to: str | None,
+    serial_number: str | None = None,
+    product_models: list[str] | None = None,
+    bases: list[str] | None = None,
+    group_by: str = "salesOrder",
+    order_scope: str = "normal",
+    customers: list[str] | None = None,
+    overseas: bool = False,
+    product_model: str | None = None,
+    base: str | None = None,
+    customer: str | None = None,
+    order_types: list[str] | None = None,
+    serial_numbers: list[str] | None = None,
+    production_orders: list[str] | None = None,
+    sales_orders: list[str] | None = None,
+) -> list[StationPassRate]:
+    orders, records, serial_values = await _station_population(
+        date_from, date_to, serial_number, product_models, bases, group_by, order_scope,
+        customers, overseas, product_model, base, customer, order_types, serial_numbers,
+        production_orders, sales_orders,
+    )
+    by_station: dict[tuple[str, str], set[str]] = defaultdict(set)
+    pair_dimensions: dict[tuple[str, str], set[str]] = defaultdict(set)
     for item in records:
         raw = _raw(item)
-        sn = str(raw.get("PCODE") or "").strip()
-        station = str(
-            item.get("stationCode")
-            or raw.get("LINE_CODE")
-            or raw.get("SPEC")
-            or raw.get("OPERATION")
-            or ""
-        ).strip()
-        station = normalize_station_code(station)
-        if (
-            sn
-            and station
-            and _matches_station_filters(
-                raw,
-                serial_number=serial_number,
-                product_models=list(selected_models),
-                bases=list(selected_bases),
-                customers=list(selected_customers),
-                group_by=group_by,
-                order_scope=order_scope,
-                scope_orders=scope_orders,
-            )
-        ):
-            dimension_value = _station_dimension_value(raw, group_by)
-            sn_dimensions[sn].add(dimension_value)
-            by_station.setdefault((dimension_value, station), {"sns": set(), "name": station})[
-                "sns"
-            ].add(sn)
-    all_sns = {sn for value in by_station.values() for sn in value["sns"]}
+        order, sn = _station_order_sn(raw)
+        station = _station_code(item, raw)
+        if sn and station:
+            dimension = _station_dimension_value(raw, group_by)
+            pair_dimensions[(order, sn)].add(dimension)
+            by_station[(dimension, station)].add(sn)
+    if not by_station:
+        return []
+
+    all_sns = {sn for _, sn in pair_dimensions}
     repairs, rty_groups = await asyncio.gather(
-        _station_repairs_for_sns(all_sns, date_from=start, date_to=end),
+        _station_repairs_for_sns(all_sns),
         _rty_order_groups(orders, group_by=group_by),
     )
     summary_faults: dict[str, int] = defaultdict(int)
@@ -1042,45 +1061,46 @@ async def station_rates(
         summary_faults[dimension] += len(group["defects"] & serial_values if serial_values else group["defects"])
         summary_quantity[dimension] += round(group["input"])
     defect_by_station: dict[tuple[str, str], set[str]] = defaultdict(set)
+    unmatched: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    order_dimensions: dict[str, set[str]] = defaultdict(set)
+    sn_dimensions: dict[str, set[str]] = defaultdict(set)
+    for (order, sn), dimensions in pair_dimensions.items():
+        order_dimensions[order].update(dimensions)
+        sn_dimensions[sn].update(dimensions)
+
     for row in repairs:
         repair_station = normalize_station_code(str(row.get("ZNGGZ") or ""))
-        repair_sn = str(row.get("PCODE") or "").strip()
-        if not repair_station or not repair_sn:
-            continue
-        dimensions = sn_dimensions.get(repair_sn)
+        order, sn = _station_order_sn(row)
+        dimensions = pair_dimensions.get((order, sn))
         if not dimensions:
-            dimensions = {_station_dimension_value(row, group_by)}
+            # An order or SN on its own can flag an unmatched candidate.
+            # An explicit order outside the scope is ignored.
+            candidates = order_dimensions.get(order, ()) if order else sn_dimensions.get(sn, ())
+            for dimension in candidates:
+                unmatched[dimension].add((order, sn))
+            continue
         for dimension_value in dimensions:
             if (dimension_value, repair_station) in by_station:
                 # The repair's NG station is authoritative. Do not require
                 # the same SN to have a pass row at that station.
-                defect_by_station[(dimension_value, repair_station)].add(repair_sn)
-    return [
-        StationPassRate(
+                defect_by_station[(dimension_value, repair_station)].add(sn)
+            else:
+                unmatched[dimension_value].add((order, sn))
+    result = []
+    for (dimension_value, station), sns in sorted(by_station.items()):
+        defect_count = len(defect_by_station[(dimension_value, station)])
+        result.append(StationPassRate(
             dimensionValue=dimension_value,
             stationCode=station,
-            stationName=value["name"],
-            inputCount=len(value["sns"]),
-            defectCount=len(defect_by_station.get((dimension_value, station), set())),
-            passRate=round(
-                (
-                    max(
-                        0,
-                        len(value["sns"])
-                        - len(defect_by_station.get((dimension_value, station), set())),
-                    )
-                    / len(value["sns"])
-                )
-                * 100,
-                2,
-            )
-            if value["sns"]
-            else 100.0,
+            stationName=station,
+            inputCount=len(sns),
+            defectCount=defect_count,
+            passRate=round(max(0, len(sns) - defect_count) / len(sns) * 100, 2),
             totalInputCount=summary_quantity[dimension_value],
             totalDefectCount=summary_faults[dimension_value],
-        )
-        for (dimension_value, station), value in sorted(by_station.items())
-    ]
+            unmatchedDefectCount=len(unmatched[dimension_value]),
+        ))
+    return result
 
 
 async def station_missing_details(
@@ -1103,10 +1123,6 @@ async def station_missing_details(
     sales_orders: list[str] | None = None,
 ) -> list[StationPassMissingDetail]:
     """Find SNs seen at a later selected station but absent from its predecessor."""
-    if current_base_permissions() == ():
-        return []
-    from app.services import advanced_filters
-
     stations = list(
         dict.fromkeys(
             normalize_station_code(str(value).strip())
@@ -1117,124 +1133,17 @@ async def station_missing_details(
     if len(stations) < 2:
         return []
 
-    start, end = _date_range(date_from, date_to)
-    serial_values = advanced_filters.values(serial_numbers)
-    production_values = {
-        normalize_order(value) for value in advanced_filters.values(production_orders)
-    }
-    sales_values = {
-        advanced_filters.normalize_sales_order(value)
-        for value in advanced_filters.values(sales_orders)
-    }
-    date_from_iso = f"{start[:4]}-{start[4:6]}-{start[6:]}"
-    date_to_iso = f"{end[:4]}-{end[4:6]}-{end[6:]}"
-    selected_models = {
-        value.strip()
-        for value in [*(product_models or []), product_model]
-        if value and value.strip()
-    }
-    selected_bases = {
-        value.strip() for value in [*(bases or []), base] if value and value.strip()
-    }
-    selected_customers = {
-        value.strip()
-        for value in [*(customers or []), customer]
-        if value and value.strip()
-    }
-    include_empty_customer = NO_CUSTOMER_ID in selected_customers
-    selected_customers.discard(NO_CUSTOMER_ID)
-    order_filters = {
-        "dateFrom": date_from_iso,
-        "dateTo": date_to_iso,
-        "serialNumber": serial_number or "",
-        "orderScope": order_scope,
-        "overseas": "true" if overseas else "",
-        "orderTypes": ",".join(order_types or []),
-    }
-    if selected_customers or selected_models or selected_bases:
-        orders = await _orders(order_filters)
-        records = None
-    else:
-        records, orders = await asyncio.gather(
-            _station_records_in_range(start, end, serial_number=serial_number),
-            _orders(order_filters),
-        )
-    orders = [
-        row
-        for row in orders
-        if advanced_filters.order_matches(
-            row["aufnr"], row["data"].get("VBELN"), production_values, sales_values
-        )
-        and (
-            not selected_models
-            or str(row["data"].get("MAKTX_TH") or "").strip() in selected_models
-        )
-        and (
-            not selected_bases
-            or str(row["data"].get("LGORT") or "").strip() in selected_bases
-        )
-        and (
-            not selected_customers
-            and not include_empty_customer
-            or str(row["data"].get("KID") or "").strip() in selected_customers
-            or include_empty_customer and not str(row["data"].get("KID") or "").strip()
-        )
-    ]
-    if records is None:
-        records = await _station_records_in_range(
-            start,
-            end,
-            serial_number=serial_number,
-            production_orders={
-                normalize_order(row["aufnr"])
-                for row in orders
-                if normalize_order(row["aufnr"])
-            },
-        )
-    records = _station_rows_in_planned_range(records, start, end)
-    if serial_values:
-        records = [
-            item
-            for item in records
-            if str(_raw(item).get("PCODE") or "").strip() in serial_values
-        ]
-        selected_orders = {
-            normalize_order(_raw(item).get("AUFNR")) for item in records
-        }
-        orders = [row for row in orders if normalize_order(row["aufnr"]) in selected_orders]
-    scope_orders = {
-        normalize_order(row["aufnr"])
-        for row in orders
-        if normalize_order(row["aufnr"])
-    }
-
+    _, records, _ = await _station_population(
+        date_from, date_to, serial_number, product_models, bases, group_by, order_scope,
+        customers, overseas, product_model, base, customer, order_types, serial_numbers,
+        production_orders, sales_orders,
+    )
     by_station: dict[tuple[str, str], set[str]] = defaultdict(set)
     for item in records:
         raw = _raw(item)
-        sn = str(raw.get("PCODE") or "").strip()
-        station = normalize_station_code(
-            str(
-                item.get("stationCode")
-                or raw.get("LINE_CODE")
-                or raw.get("SPEC")
-                or raw.get("OPERATION")
-                or ""
-            ).strip()
-        )
-        if (
-            sn
-            and station in stations
-            and _matches_station_filters(
-                raw,
-                serial_number=serial_number,
-                product_models=list(selected_models),
-                bases=list(selected_bases),
-                customers=list(selected_customers),
-                group_by=group_by,
-                order_scope=order_scope,
-                scope_orders=scope_orders,
-            )
-        ):
+        _, sn = _station_order_sn(raw)
+        station = _station_code(item, raw)
+        if sn and station in stations:
             dimension_value = _station_dimension_value(raw, group_by)
             by_station[(dimension_value, station)].add(sn)
 
@@ -1281,84 +1190,49 @@ async def station_details(
     production_orders: list[str] | None = None,
     sales_orders: list[str] | None = None,
 ) -> list[StationPassDetail]:
-    if current_base_permissions() == ():
-        return []
-    from app.services import advanced_filters
-
-    start, end = _date_range(date_from, date_to)
-    serial_values = advanced_filters.values(serial_numbers)
-    production_values = {normalize_order(value) for value in advanced_filters.values(production_orders)}
-    sales_values = {advanced_filters.normalize_sales_order(value) for value in advanced_filters.values(sales_orders)}
-    selected_models = {value.strip() for value in [*(product_models or []), product_model] if value and value.strip()}
-    selected_bases = {value.strip() for value in [*(bases or []), base] if value and value.strip()}
-    selected_customers = {value.strip() for value in [*(customers or []), customer] if value and value.strip()}
-    include_empty_customer = NO_CUSTOMER_ID in selected_customers
-    selected_customers.discard(NO_CUSTOMER_ID)
-    records = await _station_records_in_range(start, end, serial_number=serial_number)
-    records = _station_rows_in_planned_range(records, start, end)
-    if serial_values:
-        records = [item for item in records if str(_raw(item).get("PCODE") or "").strip() in serial_values]
-    scope_orders = None
-    if order_scope == "l6" or selected_customers or include_empty_customer or overseas or order_types or production_values or sales_values or serial_values:
-        orders = await _orders(
-            {
-                "dateFrom": f"{start[:4]}-{start[4:6]}-{start[6:]}",
-                "dateTo": f"{end[:4]}-{end[4:6]}-{end[6:]}",
-                "serialNumber": serial_number or "",
-                "orderScope": order_scope,
-                "overseas": "true" if overseas else "",
-                "orderTypes": ",".join(order_types or []),
-            }
-        )
-        orders = [
-            row for row in orders
-            if advanced_filters.order_matches(row["aufnr"], row["data"].get("VBELN"), production_values, sales_values)
-            and (not selected_models or str(row["data"].get("MAKTX_TH") or "").strip() in selected_models)
-            and (not selected_bases or str(row["data"].get("LGORT") or "").strip() in selected_bases)
-            and (
-                not selected_customers
-                and not include_empty_customer
-                or str(row["data"].get("KID") or "").strip() in selected_customers
-                or include_empty_customer and not str(row["data"].get("KID") or "").strip()
-            )
-        ]
-        scope_orders = {
-            normalize_order(row["aufnr"]) for row in orders if normalize_order(row["aufnr"])
-        }
+    _, records, _ = await _station_population(
+        date_from, date_to, serial_number, product_models, bases, group_by, order_scope,
+        customers, overseas, product_model, base, customer, order_types, serial_numbers,
+        production_orders, sales_orders, dimension_value=dimension_value,
+    )
+    station = normalize_station_code(station)
     unique: dict[str, dict[str, Any]] = {}
-    scope_records: dict[str, dict[str, Any]] = {}
+    input_records: dict[tuple[str, str], dict[str, Any]] = {}
+    scope_records: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
+    station_dimensions: set[str] = set()
     for item in records:
         raw = _raw(item)
-        sn = str(raw.get("PCODE") or "").strip()
-        code = normalize_station_code(
-            str(item.get("stationCode") or raw.get("SPEC") or raw.get("OPERATION") or "")
-        )
-        if (
-            sn
-            and _matches_station_filters(
-                raw,
-                serial_number=serial_number,
-                product_models=list(selected_models),
-                bases=list(selected_bases),
-                customers=list(selected_customers),
-                group_by=group_by,
-                order_scope=order_scope,
-                dimension_value=dimension_value,
-                scope_orders=scope_orders,
-            )
-        ):
-            scope_records.setdefault(sn, item)
-            if code == station:
-                unique.setdefault(sn, {"raw": raw, "code": code})
+        order, sn = _station_order_sn(raw)
+        code = _station_code(item, raw)
+        if not sn or not code:
+            continue
+        dimension = _station_dimension_value(raw, group_by)
+        scope_records[(order, sn)].setdefault(dimension, item)
+        if code == station:
+            station_dimensions.add(dimension)
+            input_records.setdefault((order, sn), item)
+            unique.setdefault(sn, item)
+
+    if not station_dimensions:
+        return []
+    pass_by_pair = input_records if detail_type == "input" else {
+        pair: next(item for dimension, item in dimensions.items() if dimension in station_dimensions)
+        for pair, dimensions in scope_records.items()
+        if station_dimensions.intersection(dimensions)
+    }
+    repairs = await _station_repairs_for_sns({sn for _, sn in pass_by_pair})
+    repairs = [
+        row for row in repairs
+        if normalize_station_code(str(row.get("ZNGGZ") or "")) == station
+        and _station_order_sn(row) in pass_by_pair
+    ]
     if detail_type == "input":
-        repairs = await _station_repairs_for_sns(set(unique), date_from=start, date_to=end)
         repairs_by_sn: dict[str, dict[str, Any]] = {}
         for row in repairs:
-            if normalize_station_code(str(row.get("ZNGGZ") or "")) != station:
-                continue
-            sn = str(row.get("PCODE") or "").strip()
-            if sn and sn in unique:
-                repairs_by_sn.setdefault(sn, row)
+            order, sn = _station_order_sn(row)
+            if sn not in repairs_by_sn:
+                repairs_by_sn[sn] = row
+                unique[sn] = input_records[(order, sn)]
         return [
             StationPassDetail(
                 id=f"{station}:{sn}",
@@ -1378,14 +1252,6 @@ async def station_details(
             )
             for sn, item in sorted(unique.items())
         ]
-    if not scope_records:
-        return []
-    repairs = await _station_repairs_for_sns(set(scope_records), date_from=start, date_to=end)
-    repairs = [
-        row for row in repairs
-        if normalize_station_code(str(row.get("ZNGGZ") or "")) == station
-        and str(row.get("PCODE") or "").strip() in scope_records
-    ]
     sns_with_ids = {
         str(row.get("PCODE") or "").strip()
         for row in repairs if row.get("_source_key") or row.get("_id")
@@ -1402,7 +1268,7 @@ async def station_details(
     result: list[StationPassDetail] = []
     for row in repairs:
         sn = str(row.get("PCODE") or "").strip()
-        pass_row = scope_records[sn]
+        pass_row = pass_by_pair[_station_order_sn(row)]
         identity = str(row.get("_source_key") or row.get("_id") or "").strip()
         full = full_by_key.get(identity)
         if (

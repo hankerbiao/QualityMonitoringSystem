@@ -29,7 +29,7 @@ async def test_station_multi_value_filters_match_and_keep_order_quantity(monkeyp
         for n in ("1", "2", "3")
     ]
     monkeypatch.setattr(rty_gateway.data_gateway, "all_orders", AsyncMock(return_value=orders))
-    monkeypatch.setattr(rty_gateway, "_station_records_in_range", AsyncMock(return_value=records))
+    monkeypatch.setattr(rty_gateway, "_station_records_for_orders", AsyncMock(return_value=records))
     monkeypatch.setattr(rty_gateway, "_station_repairs_for_sns", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         rty_gateway,
@@ -57,15 +57,15 @@ async def test_station_multi_value_filters_match_and_keep_order_quantity(monkeyp
 @pytest.mark.asyncio
 async def test_lrr_filters_orders_and_sn_with_independent_cache_keys(monkeypatch):
     load_bom = AsyncMock(return_value=[])
-    monkeypatch.setattr(lrr.lrr_gateway, "load_bom", load_bom)
-    monkeypatch.setattr(advanced_filters, "orders_for_sns", AsyncMock(return_value={"1", "3"}))
+    monkeypatch.setattr(lrr.lrr_gateway, "load_order_bom", load_bom)
+    resolve_orders = AsyncMock(return_value={"1", "3"})
+    monkeypatch.setattr(advanced_filters, "orders_for_sns", resolve_orders)
     dates = {"planned_date_from": "2026-01-01", "planned_date_to": "2026-01-31"}
     await lrr._load_filtered_bom(("SN1", "SN2"), ("0001", "2"), ("S1",), **dates)
     assert await lrr._load_filtered_bom(("SN1",), ("2",), ("S1",), **dates) == []
     load_bom.assert_awaited_once_with(production_order="1", sales_order="S1", **dates)
-    assert lrr._advanced_faults([{"PCODE": "SN1"}, {"PCODE": "SN3"}], ("SN1", "SN2")) == [
-        {"PCODE": "SN1"}
-    ]
+    assert resolve_orders.await_args_list[0].args == ({"SN1", "SN2"}, "", "")
+    assert resolve_orders.await_args_list[0].kwargs == {"fault_time_field": ""}
     assert (
         lrr.LRRListQuery(serial_numbers=("SN1",)).fingerprint
         != lrr.LRRListQuery(serial_numbers=("SN2",)).fingerprint

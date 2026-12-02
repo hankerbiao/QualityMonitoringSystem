@@ -675,6 +675,28 @@ async def test_bom_stream_rejects_missing_required_columns_without_pagination(he
 
 
 @pytest.mark.asyncio
+async def test_order_scoped_bom_stream_needs_no_copied_planned_date():
+    client = DataGatewayClient("http://gateway.test", timeout=2)
+
+    def stream(request):
+        assert dict(request.url.params) == {"productionOrder": "000000000001"}
+        return httpx.Response(200, text="AUFNR_1\tMATNR\tMENGE_A\tBWART\n1\tPN-1\t4\t261\n")
+
+    client._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(stream), base_url=client.base_url,
+    )
+    try:
+        rows = await client.all_bom_rows(
+            productionOrder="000000000001", require_bwart=True, require_gstrs=False,
+        )
+        assert rows == [{"AUFNR_1": "1", "MATNR": "PN-1", "MENGE_A": "4", "BWART": "261"}]
+        with pytest.raises(DataGatewayError, match="缺少必需字段"):
+            await client.all_bom_rows(productionOrder="000000000001", require_bwart=True)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_bom_stream_accepts_empty_result_with_required_columns():
     client = DataGatewayClient("http://gateway.test", timeout=2)
     client.all_pages = AsyncMock()  # type: ignore[method-assign]
@@ -923,6 +945,19 @@ async def test_station_bulk_rejects_incomplete_or_invalid_results(payload):
     with pytest.raises(DataGatewayError):
         await client.all_station_rows(dateFrom="2026-10-01", dateTo="2026-10-01", productionOrder="1")
     client.all_pages.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_station_order_read_accepts_missing_planned_date_without_weakening_other_reads():
+    client = DataGatewayClient("http://gateway.test")
+    rows = [{"AUFNR": "1", "PCODE": "SN-1"}]
+    client.request_json = AsyncMock(return_value={"total": 1, "items": rows})
+    assert await client.all_station_rows(
+        productionOrder="1", required_fields=("AUFNR",), require_gstrs=False,
+    ) == rows
+    assert client.request_json.await_args.kwargs["params"] == {"productionOrder": "1", "timeField": "planned"}
+    with pytest.raises(DataGatewayError, match="缺少必要字段"):
+        await client.all_station_rows(productionOrder="1", required_fields=("AUFNR",))
 
 
 @pytest.mark.asyncio
