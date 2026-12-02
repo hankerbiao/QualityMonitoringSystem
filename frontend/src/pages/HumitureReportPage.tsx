@@ -157,7 +157,7 @@ export default function HumitureReportPage() {
       const initialFilters = defaultFilters(data);
       setFilters(initialFilters);
       setLoading(true);
-      setRequest(reportRequest(initialFilters, DEFAULT_HUMITURE_RANGE, 10));
+      setRequest(reportRequest(initialFilters, DEFAULT_HUMITURE_RANGE, 20));
     }).catch((err) => {
       if (!controller.signal.aborted) setOptionsError(errorMessage(err, '筛选项加载失败'));
     });
@@ -196,7 +196,7 @@ export default function HumitureReportPage() {
 
   const rows = result?.rows ?? [];
   const current = request?.current ?? 1;
-  const pageSize = request?.pageSize ?? 10;
+  const pageSize = request?.pageSize ?? 20;
   const startRow = (current - 1) * pageSize + 1;
   const pageCount = Math.max(1, Math.ceil((result?.total ?? 0) / pageSize));
   const pages = [...new Set([1, current - 2, current - 1, current, current + 1, current + 2, pageCount])]
@@ -369,7 +369,7 @@ export default function HumitureReportPage() {
           </p>
         )}
 
-        <section aria-label="温湿度设备记录" aria-busy={loading} className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <section aria-label="温湿度设备记录" aria-busy={loading} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 sm:px-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h2 ref={detailsHeading} tabIndex={-1} className="text-sm font-semibold">设备明细</h2>
@@ -386,7 +386,7 @@ export default function HumitureReportPage() {
             </button>
           </div>
           <div role="region" aria-label="设备记录表格" tabIndex={0}
-            className="relative max-h-[70dvh] min-h-0 overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 lg:max-h-none">
+            className="relative min-h-0 flex-1 max-h-[70dvh] overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 lg:max-h-none">
             <table className="w-full min-w-[940px] whitespace-nowrap text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-100 text-xs text-slate-700">
                 <tr>
