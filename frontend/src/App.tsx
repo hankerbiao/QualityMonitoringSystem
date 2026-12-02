@@ -133,7 +133,7 @@ function AppContent() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/alert-report/:token" element={<AlertReportPage />} />
         <Route element={<ProtectedLayout />}>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<><Home /><ThemeToggle /></>} />
         <Route path="/rty" element={<DashboardAccess permission="rty"><DashboardStatusAccess dashboardId="rty"><RTYPage /></DashboardStatusAccess></DashboardAccess>} />
         <Route path="/station-pass-rate" element={<DashboardAccess permission="station-pass-rate"><DashboardStatusAccess dashboardId="station-pass-rate"><StationPassRatePage /></DashboardStatusAccess></DashboardAccess>} />
         <Route path="/repair-quality" element={<DashboardAccess permission="repair-quality"><DashboardStatusAccess dashboardId="repair-quality"><RepairQualityPage /></DashboardStatusAccess></DashboardAccess>} />
@@ -151,7 +151,6 @@ function AppContent() {
         <Route path="/fa" element={<DashboardAccess permission="fa"><DashboardStatusAccess dashboardId="fa"><FAApplicationsPage /></DashboardStatusAccess></DashboardAccess>} />
         </Route>
         </Routes>
-        <ThemeToggle />
       </Suspense>
     </RouteErrorBoundary>
   );
