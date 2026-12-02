@@ -42,7 +42,7 @@ export default function DefectModal({ filters, filterLabel, onClose }: DefectMod
         className="bg-white rounded-md shadow-xl border border-slate-200 w-full max-w-6xl overflow-hidden flex flex-col max-h-[85vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-[#f8fafc]">
+        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-slate-50">
           <h3 className="text-base font-semibold text-slate-800">
             故障明细{filterLabel ? `（${filterLabel}）` : ''}
           </h3>
@@ -66,7 +66,7 @@ export default function DefectModal({ filters, filterLabel, onClose }: DefectMod
           ) : (
             <div className="border border-slate-200 rounded-sm overflow-x-auto">
               <table className="w-full text-left text-xs whitespace-nowrap">
-                <thead className="bg-[#f8fafc] border-b border-slate-200">
+                <thead className="bg-slate-50 border-b border-slate-200">
                   <tr>
                     {REPAIR_DETAIL_COLUMNS.map(([key, label]) => <th key={key} className="px-3 py-2 font-medium text-slate-700">{label}</th>)}
                   </tr>
@@ -85,7 +85,7 @@ export default function DefectModal({ filters, filterLabel, onClose }: DefectMod
           )}
         </div>
         
-        <div className="px-5 py-3 border-t border-slate-200 bg-[#f8fafc] flex justify-between items-center">
+        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
           <span className="text-sm text-slate-500">
             {data.length} 条维修记录，涉及 {faultyMachineCount} 台故障机器
           </span>

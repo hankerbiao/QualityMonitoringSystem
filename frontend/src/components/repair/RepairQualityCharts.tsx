@@ -6,8 +6,14 @@ import { HelpTooltip } from '../shared/HelpTooltip';
 import type { RepairQualitySummary } from '../../types/rty';
 import { buildRepairQualityChartData, REPAIR_CHART_COLORS } from '../../utils/repairQualityCharts';
 
-const tickStyle = { fontSize: 10, fill: '#64748b' };
-const tooltipStyle = { borderRadius: 4, border: '1px solid #cbd5e1', fontSize: 12 };
+const tickStyle = { fontSize: 10, fill: 'var(--chart-label)' };
+const tooltipStyle = {
+  borderRadius: 4,
+  border: '1px solid var(--chart-tooltip-border)',
+  backgroundColor: 'var(--chart-tooltip-background)',
+  color: 'var(--chart-tooltip-text)',
+  fontSize: 12,
+};
 
 export function RepairQualityCharts({ summary }: { summary: RepairQualitySummary }) {
   const { composition, distribution } = buildRepairQualityChartData(summary);
@@ -46,15 +52,15 @@ export function RepairQualityCharts({ summary }: { summary: RepairQualitySummary
         <div className="h-44" role="img" aria-label="维修次数分布数量及占比组合图">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <ComposedChart data={distribution} margin={{ top: 8, right: 5, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+              <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} interval={0} />
               <YAxis yAxisId="count" allowDecimals={false} tick={tickStyle} width={32} tickLine={false} axisLine={false} />
               <YAxis yAxisId="percentage" orientation="right" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={value => `${value}%`} tick={tickStyle} width={38} tickLine={false} axisLine={false} />
-              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#f1f5f9' }} formatter={(value, name) => name === '占比' ? [`${Number(value).toFixed(2)}%`, name] : [`${value} 台`, name]} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--chart-hover)' }} formatter={(value, name) => name === '占比' ? [`${Number(value).toFixed(2)}%`, name] : [`${value} 台`, name]} />
               <Bar yAxisId="count" dataKey="snCount" name="SN 数" maxBarSize={25} radius={[3, 3, 0, 0]} isAnimationActive={false}>
                 {distribution.map((item, index) => <Cell key={item.repairCount} fill={REPAIR_CHART_COLORS[index % REPAIR_CHART_COLORS.length]} />)}
               </Bar>
-              <Line yAxisId="percentage" type="monotone" dataKey="percentage" name="占比" stroke="#1d4ed8" strokeWidth={2} dot={{ r: 2.5, fill: '#fff', strokeWidth: 2 }} activeDot={{ r: 4 }} isAnimationActive={false} />
+              <Line yAxisId="percentage" type="monotone" dataKey="percentage" name="占比" stroke="var(--chart-series-primary)" strokeWidth={2} dot={{ r: 2.5, fill: 'var(--chart-tooltip-background)', strokeWidth: 2 }} activeDot={{ r: 4 }} isAnimationActive={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>

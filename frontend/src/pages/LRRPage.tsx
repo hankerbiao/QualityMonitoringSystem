@@ -462,7 +462,7 @@ function LRREmptyOverview() {
       <div className="grid border-t border-slate-100 lg:grid-cols-[minmax(0,1.45fr)_minmax(240px,0.72fr)]">
         <div className="px-5 py-4">
           <h3 className="text-sm font-semibold text-slate-700">月度趋势</h3>
-          <div className="mt-4 flex h-32 items-center justify-center border-b border-l border-slate-200 bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_41px,#f1f5f9_42px)]">
+          <div className="lrr-trend-grid mt-4 flex h-32 items-center justify-center border-b border-l border-slate-200 bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_41px,#f1f5f9_42px)]">
             <span className="bg-white px-3 text-xs text-slate-400">待查询</span>
           </div>
         </div>
@@ -746,7 +746,7 @@ export default function LRRPage() {
   const showDashboard = Boolean(response);
 
   return (
-    <div className="min-h-screen bg-[#f6f8fb] text-slate-800">
+    <div className="min-h-screen bg-[#f6f8fb] text-slate-800 dark:bg-[var(--surface-page)]">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95">
         <div className="mx-auto flex min-h-15 max-w-[1600px] items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-2.5">
@@ -822,13 +822,13 @@ export default function LRRPage() {
                   {trend.length ? (
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={trend} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                        <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} />
-                        <YAxis yAxisId="count" allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} />
-                        <YAxis yAxisId="rate" orientation="right" unit="%" tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} />
+                        <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} />
+                        <YAxis yAxisId="count" allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} />
+                        <YAxis yAxisId="rate" orientation="right" unit="%" tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} />
                         <Tooltip content={<TrendTooltip />} />
                         <Bar yAxisId="count" dataKey="issuedQuantity" name="issuedQuantity" fill="#14b8a6" maxBarSize={34} />
-                        <Line yAxisId="rate" dataKey="lrrRate" name="lrrRate" type="monotone" stroke="#475569" strokeWidth={2} dot={{ r: 3, fill: '#475569', strokeWidth: 0 }} connectNulls={false} />
+                        <Line yAxisId="rate" dataKey="lrrRate" name="lrrRate" type="monotone" stroke="var(--chart-label)" strokeWidth={2} dot={{ r: 3, fill: 'var(--chart-label)', strokeWidth: 0 }} connectNulls={false} />
                       </ComposedChart>
                     </ResponsiveContainer>
                   ) : loading ? (

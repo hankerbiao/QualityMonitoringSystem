@@ -396,13 +396,13 @@ export default function OperationsPage() {
                   <div className="h-[300px] px-2 pb-2 pt-5 sm:px-4">
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={data.trend} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
-                        <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} axisLine={false} minTickGap={24} />
-                        <YAxis yAxisId="views" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} axisLine={false} allowDecimals={false} />
-                        <YAxis yAxisId="users" orientation="right" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} axisLine={false} allowDecimals={false} />
-                        <Tooltip contentStyle={{ borderRadius: 6, borderColor: '#e2e8f0', fontSize: 12 }} labelFormatter={(_label, payload) => payload?.[0]?.payload?.date ?? ''} formatter={(value, name) => [formatNumber(Number(value)), name === 'pageViews' ? '页面浏览' : '活跃用户']} />
+                        <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} axisLine={false} minTickGap={24} />
+                        <YAxis yAxisId="views" tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                        <YAxis yAxisId="users" orientation="right" tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                        <Tooltip contentStyle={{ borderRadius: 6, borderColor: 'var(--chart-tooltip-border)', backgroundColor: 'var(--chart-tooltip-background)', color: 'var(--chart-tooltip-text)', fontSize: 12 }} labelFormatter={(_label, payload) => payload?.[0]?.payload?.date ?? ''} formatter={(value, name) => [formatNumber(Number(value)), name === 'pageViews' ? '页面浏览' : '活跃用户']} />
                         <Bar yAxisId="views" dataKey="pageViews" fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                        <Line yAxisId="users" type="monotone" dataKey="activeUsers" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: '#10b981' }} />
+                        <Line yAxisId="users" type="monotone" dataKey="activeUsers" stroke="var(--chart-series-green)" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: 'var(--chart-series-green)' }} />
                       </ComposedChart>
                     </ResponsiveContainer>
                   </div>

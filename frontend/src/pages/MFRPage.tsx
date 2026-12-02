@@ -153,7 +153,7 @@ export default function MFRPage() {
     }
   };
 
-  return <div className="min-h-screen bg-[#f4f6f5] text-slate-800">
+  return <div className="min-h-screen bg-[#f4f6f5] text-slate-800 dark:bg-[var(--surface-page)]">
     <header className="border-b border-slate-200 bg-white">
       <div className="relative mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
@@ -206,10 +206,10 @@ export default function MFRPage() {
             <div className="h-[244px] px-2 pt-3 sm:h-[300px] sm:px-4">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={chartTrend} accessibilityLayer margin={{ top: 24, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="period" tickFormatter={dailyTrend ? (value: string) => value.slice(5) : undefined} tick={{ fontSize: 11, fill: '#475569' }} tickLine={false} axisLine={false} minTickGap={16} />
-                  <YAxis width={40} tickCount={4} domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} tickLine={false} axisLine={false} />
-                  <Tooltip cursor={{ fill: '#f1f5f9' }} content={({ active, label }) => {
+                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="period" tickFormatter={dailyTrend ? (value: string) => value.slice(5) : undefined} tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} axisLine={false} minTickGap={16} />
+                  <YAxis width={40} tickCount={4} domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--chart-label)' }} tickLine={false} axisLine={false} />
+                  <Tooltip cursor={{ fill: 'var(--chart-hover)' }} content={({ active, label }) => {
                     const point = chartTrend.find(item => item.period === label);
                     if (!active || !point) return null;
                     return <div role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-md"><p className="mb-2 font-semibold text-slate-900">{point.period}</p><p className="text-indigo-800">故障次数 <strong>{number(point.faultCount)} 次</strong></p>{point.faultCount > 0 && <p className="mt-2 text-slate-600">点击柱形查看记录</p>}</div>;

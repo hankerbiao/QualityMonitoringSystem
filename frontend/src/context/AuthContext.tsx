@@ -23,6 +23,7 @@ function InnerAuthProvider({ children }: { children: ReactNode }) {
   const showLoginSuccess = useCallback((name?: string) => {
     const el = document.createElement('div');
     el.textContent = name ? `欢迎回来，${name}` : '登录成功';
+    el.className = 'login-success-toast';
     Object.assign(el.style, {
       position: 'fixed',
       top: '24px',
@@ -30,9 +31,6 @@ function InnerAuthProvider({ children }: { children: ReactNode }) {
       transform: 'translateX(-50%)',
       zIndex: '9999',
       padding: '10px 24px',
-      background: '#dcfce7',
-      color: '#166534',
-      border: '1px solid #bbf7d0',
       borderRadius: '9999px',
       fontSize: '14px',
       fontWeight: '500',

@@ -7,6 +7,8 @@ import { useSettings } from './context/SettingsContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { getAppBasePath } from './constants';
 import { DEFAULT_DASHBOARD_STATUSES } from './config/homeModules';
+import { ThemeProvider } from './context/ThemeContext';
+import { ThemeToggle } from './components/shared/ThemeToggle';
 
 const Home = lazy(() => import('./pages/Home'));
 const RTYPage = lazy(() => import('./pages/RTYPage'));
@@ -149,6 +151,7 @@ function AppContent() {
         <Route path="/fa" element={<DashboardAccess permission="fa"><DashboardStatusAccess dashboardId="fa"><FAApplicationsPage /></DashboardStatusAccess></DashboardAccess>} />
         </Route>
         </Routes>
+        <ThemeToggle />
       </Suspense>
     </RouteErrorBoundary>
   );
@@ -157,11 +160,13 @@ function AppContent() {
 export default function App() {
   return (
     <Router basename={getAppBasePath() || '/'}>
-      <AuthProvider>
-        <SettingsProvider>
-          <AppContent />
-        </SettingsProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <SettingsProvider>
+            <AppContent />
+          </SettingsProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </Router>
   );
 }

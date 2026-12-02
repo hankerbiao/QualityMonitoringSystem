@@ -198,7 +198,7 @@ export default function AlertReportPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs">
                   <tr>
                     <th className="px-4 py-2 font-medium w-[22%]">机器SN</th>
                     <th className="px-4 py-2 font-medium w-[16%]">故障类型</th>

@@ -345,7 +345,7 @@ export default function DoaPage() {
         : "按月",
   ].join(" · ");
   return (
-    <div className="min-h-screen bg-[#f4f6f5] text-slate-800">
+    <div className="min-h-screen bg-[#f4f6f5] text-slate-800 dark:bg-[var(--surface-page)]">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
@@ -603,21 +603,21 @@ export default function DoaPage() {
                     margin={{ top: 4, right: 12, bottom: 0, left: 0 }}
                   >
                     <CartesianGrid
-                      stroke="#cbd5e1"
+                      stroke="var(--chart-grid)"
                       strokeDasharray="3 3"
                       vertical={false}
                     />
                     <XAxis
                       dataKey="period"
                       tickFormatter={periodLabel}
-                      tick={{ fontSize: 12, fill: "#475569" }}
+                      tick={{ fontSize: 12, fill: "var(--chart-label)" }}
                       tickLine={false}
                       axisLine={false}
                       minTickGap={24}
                     />
                     <YAxis
                       tickFormatter={(value: number) => `${value}%`}
-                      tick={{ fontSize: 12, fill: "#475569" }}
+                      tick={{ fontSize: 12, fill: "var(--chart-label)" }}
                       tickLine={false}
                       axisLine={false}
                       width={55}
@@ -631,24 +631,26 @@ export default function DoaPage() {
                       ]}
                       contentStyle={{
                         borderRadius: 8,
-                        borderColor: "#cbd5e1",
+                        borderColor: "var(--chart-tooltip-border)",
+                        backgroundColor: "var(--chart-tooltip-background)",
+                        color: "var(--chart-tooltip-text)",
                         fontSize: 12,
                       }}
                     />
                     <Line
                       type="monotone"
                       dataKey="repairRate"
-                      stroke="#047857"
+                      stroke="var(--chart-series-green)"
                       strokeWidth={2.5}
-                      dot={{ r: 3, fill: "#047857", strokeWidth: 0 }}
+                      dot={{ r: 3, fill: "var(--chart-series-green)", strokeWidth: 0 }}
                       connectNulls={false}
                     />
                     <Line
                       type="monotone"
                       dataKey="replacementRate"
-                      stroke="#0369a1"
+                      stroke="var(--chart-series-blue)"
                       strokeWidth={2.5}
-                      dot={{ r: 3, fill: "#0369a1", strokeWidth: 0 }}
+                      dot={{ r: 3, fill: "var(--chart-series-blue)", strokeWidth: 0 }}
                       connectNulls={false}
                     />
                   </LineChart>

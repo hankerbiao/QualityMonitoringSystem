@@ -282,7 +282,7 @@ export default function IncomingMaterialsPage() {
   const pages = Math.max(1, Math.ceil(detailRows.length / pageSize));
   const rows = detailRows.slice((page - 1) * pageSize, page * pageSize);
 
-  return <div className="min-h-screen bg-[#f4f7fb] text-slate-800">
+  return <div className="min-h-screen bg-[#f4f7fb] text-slate-800 dark:bg-[var(--surface-page)]">
     <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1900px] items-center gap-3 px-4 py-3 sm:px-6">
         <button onClick={() => navigate('/')} aria-label="返回首页" className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"><ArrowLeft className="size-4" /></button>

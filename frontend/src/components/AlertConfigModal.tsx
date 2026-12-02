@@ -655,7 +655,7 @@ export default function AlertConfigModal({
         onClick={(e) => e.stopPropagation()}
         style={embedded ? undefined : { maxHeight: '90vh' }}
       >
-        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-[#f8fafc]">
+        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-slate-50">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-slate-700" />
             <h3 className="text-base font-semibold text-slate-800">周期统计</h3>
@@ -883,9 +883,9 @@ export default function AlertConfigModal({
                 <div className="h-72 text-xs">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={trendData} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10 }} dy={8} />
-                      <YAxis yAxisId="input" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10 }} />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
+                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fill: 'var(--chart-label)', fontSize: 10 }} dy={8} />
+                      <YAxis yAxisId="input" axisLine={false} tickLine={false} tick={{ fill: 'var(--chart-label)', fontSize: 10 }} />
                       <YAxis
                         yAxisId="rty"
                         orientation="right"
@@ -893,11 +893,11 @@ export default function AlertConfigModal({
                         ticks={[0, 25, 50, 75, 100]}
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fill: '#64748b', fontSize: 10 }}
+                        tick={{ fill: 'var(--chart-label)', fontSize: 10 }}
                         tickFormatter={(value) => `${value}%`}
                       />
                       <Tooltip
-                        contentStyle={{ borderRadius: '4px', border: '1px solid #e2e8f0', fontSize: '11px' }}
+                        contentStyle={{ borderRadius: '4px', border: '1px solid var(--chart-tooltip-border)', backgroundColor: 'var(--chart-tooltip-background)', color: 'var(--chart-tooltip-text)', fontSize: '11px' }}
                         formatter={(value, name) => name?.toString().includes('RTY') ? `${Number(value).toFixed(3)}%` : Number(value).toLocaleString()}
                       />
                       <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '10px' }} />
@@ -923,9 +923,9 @@ export default function AlertConfigModal({
                 </div>
                 <div role="region" aria-label="RTY 热力图表格" tabIndex={0} className="max-h-[60dvh] overflow-auto border border-slate-200 rounded-sm">
                   <table className="w-full text-left border-collapse">
-                    <thead className="sticky top-0 z-20 bg-[#f8fafc] border-b border-slate-200">
+                    <thead className="sticky top-0 z-20 bg-slate-50 border-b border-slate-200">
                       <tr>
-                        <th className="px-3 py-2 border-r border-slate-100 text-[11px] font-semibold text-slate-600 whitespace-nowrap sticky left-0 bg-[#f8fafc] z-10">机型</th>
+                        <th className="px-3 py-2 border-r border-slate-100 text-[11px] font-semibold text-slate-600 whitespace-nowrap sticky left-0 bg-slate-50 z-10">机型</th>
                         <th className="px-2 py-2 border-r border-slate-100 text-[10px] text-slate-600 text-center whitespace-nowrap">集团标准</th>
                         <th className="px-2 py-2 border-r border-slate-100 text-[10px] text-slate-600 text-center whitespace-nowrap">5000公司标准</th>
                         {heatmapMonths.map(month => (
@@ -1072,7 +1072,7 @@ export default function AlertConfigModal({
         </div>
         
         {!embedded && (
-          <div className="px-5 py-3 border-t border-slate-200 bg-[#f8fafc] flex justify-end mt-auto">
+          <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end mt-auto">
             <button
               onClick={() => onClose?.()}
               className="px-6 py-1.5 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-sm text-sm font-medium transition-colors shadow-sm"

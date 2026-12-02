@@ -16,7 +16,7 @@ export function Modal({ title, onClose, children, footer, maxWidth = 'max-w-lg' 
         className={`bg-white rounded-md shadow-xl border border-slate-200 w-full ${maxWidth} max-h-[calc(100vh-2rem)] overflow-hidden flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-[#f8fafc]">
+        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-slate-50">
           <h3 className="text-base font-semibold text-slate-800">{title}</h3>
           <button
             onClick={onClose}
@@ -31,7 +31,7 @@ export function Modal({ title, onClose, children, footer, maxWidth = 'max-w-lg' 
         </div>
 
         {footer && (
-          <div className="px-5 py-3 border-t border-slate-200 bg-[#f8fafc] flex justify-end">
+          <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
             {footer}
           </div>
         )}

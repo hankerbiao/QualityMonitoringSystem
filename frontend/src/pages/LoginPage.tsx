@@ -44,7 +44,7 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="grid min-h-[100dvh] bg-[#f4f6f8] lg:grid-cols-[minmax(0,1.08fr)_minmax(420px,0.92fr)]">
+    <main className="grid min-h-[100dvh] bg-[#f4f6f8] dark:bg-[var(--surface-page)] lg:grid-cols-[minmax(0,1.08fr)_minmax(420px,0.92fr)]">
       <section className="relative hidden overflow-hidden bg-[#122125] text-white lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.08]"
@@ -101,34 +101,34 @@ export default function LoginPage() {
         </div>
       </section>
 
-      <section className="flex min-h-[100dvh] items-center justify-center px-5 py-10 sm:px-10 lg:bg-white lg:px-12">
+      <section className="flex min-h-[100dvh] items-center justify-center px-5 py-10 sm:px-10 lg:bg-white lg:px-12 dark:bg-[var(--surface-page)]">
         <div className="login-enter w-full max-w-[400px]">
           <div className="mb-10 flex items-center gap-3 lg:hidden">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#122125]">
               <ShieldCheck className="h-5 w-5 text-[#d7ff55]" strokeWidth={1.7} />
             </div>
             <div>
-              <p className="font-semibold text-[#122125]">QualiBoard</p>
-              <p className="text-xs text-[#667378]">品质监控系统</p>
+              <p className="font-semibold text-[#122125] dark:text-slate-900">QualiBoard</p>
+              <p className="text-xs text-[#667378] dark:text-slate-400">品质监控系统</p>
             </div>
           </div>
 
           <header className="mb-8">
-            <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-lg border border-[#dbe2e4] bg-[#f7f9f9]">
-              <LockKeyhole className="h-5 w-5 text-[#19766f]" strokeWidth={1.8} />
+            <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-lg border border-[#dbe2e4] bg-[#f7f9f9] dark:border-slate-700 dark:bg-[var(--surface-hover)]">
+              <LockKeyhole className="h-5 w-5 text-[#19766f] dark:text-emerald-700" strokeWidth={1.8} />
             </div>
-            <h2 className="text-[28px] font-semibold leading-tight text-[#122125]">登录质量监控平台</h2>
-            <p className="mt-2 text-sm leading-6 text-[#667378]">请输入系统用户名和密码继续访问。</p>
+            <h2 className="text-[28px] font-semibold leading-tight text-[#122125] dark:text-slate-900">登录质量监控平台</h2>
+            <p className="mt-2 text-sm leading-6 text-[#667378] dark:text-slate-400">请输入系统用户名和密码继续访问。</p>
           </header>
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             <div>
-              <label htmlFor="username" className="mb-2 block text-sm font-medium text-[#25383d]">
+              <label htmlFor="username" className="mb-2 block text-sm font-medium text-[#25383d] dark:text-slate-700">
                 用户名
               </label>
               <div className="relative">
                 <UserRound
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#7f8d91]"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#7f8d91] dark:text-slate-400"
                   strokeWidth={1.7}
                 />
                 <input
@@ -144,19 +144,19 @@ export default function LoginPage() {
                   autoFocus
                   required
                   aria-invalid={Boolean(error)}
-                  className="h-12 w-full rounded-lg border border-[#cfd8da] bg-white pl-11 pr-4 text-[15px] text-[#122125] outline-none transition focus:border-[#19766f] focus:ring-4 focus:ring-[#19766f]/10"
+                  className="h-12 w-full rounded-lg border border-[#cfd8da] bg-white pl-11 pr-4 text-[15px] text-[#122125] outline-none transition focus:border-[#19766f] focus:ring-4 focus:ring-[#19766f]/10 dark:border-slate-600 dark:text-slate-900"
                   placeholder="请输入用户名"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="password" className="mb-2 block text-sm font-medium text-[#25383d]">
+              <label htmlFor="password" className="mb-2 block text-sm font-medium text-[#25383d] dark:text-slate-700">
                 密码
               </label>
               <div className="relative">
                 <LockKeyhole
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#7f8d91]"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#7f8d91] dark:text-slate-400"
                   strokeWidth={1.7}
                 />
                 <input
@@ -172,13 +172,13 @@ export default function LoginPage() {
                   required
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? 'login-error' : undefined}
-                  className="h-12 w-full rounded-lg border border-[#cfd8da] bg-white pl-11 pr-12 text-[15px] text-[#122125] outline-none transition focus:border-[#19766f] focus:ring-4 focus:ring-[#19766f]/10"
+                  className="h-12 w-full rounded-lg border border-[#cfd8da] bg-white pl-11 pr-12 text-[15px] text-[#122125] outline-none transition focus:border-[#19766f] focus:ring-4 focus:ring-[#19766f]/10 dark:border-slate-600 dark:text-slate-900"
                   placeholder="请输入密码"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
-                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#667378] transition hover:bg-[#eef2f2] hover:text-[#122125] focus:outline-none focus:ring-2 focus:ring-[#19766f]/30"
+                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#667378] transition hover:bg-[#eef2f2] hover:text-[#122125] focus:outline-none focus:ring-2 focus:ring-[#19766f]/30 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-900"
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
                   title={showPassword ? '隐藏密码' : '显示密码'}
                 >
@@ -191,7 +191,7 @@ export default function LoginPage() {
               <div
                 id="login-error"
                 role="alert"
-                className="flex items-start gap-2 rounded-lg border border-[#efc7c1] bg-[#fff5f3] px-3.5 py-3 text-sm text-[#a13a2f]"
+                className="flex items-start gap-2 rounded-lg border border-[#efc7c1] bg-[#fff5f3] px-3.5 py-3 text-sm text-[#a13a2f] dark:border-red-300 dark:bg-red-950 dark:text-red-700"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
@@ -201,7 +201,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading || !username.trim() || !password}
-              className="group flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#19766f] px-4 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(25,118,111,0.18)] transition hover:bg-[#135f59] focus:outline-none focus:ring-4 focus:ring-[#19766f]/20 active:translate-y-px disabled:cursor-not-allowed disabled:bg-[#9aacaa] disabled:shadow-none"
+              className="group flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#19766f] px-4 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(25,118,111,0.18)] transition hover:bg-[#135f59] focus:outline-none focus:ring-4 focus:ring-[#19766f]/20 active:translate-y-px disabled:cursor-not-allowed disabled:bg-[#9aacaa] disabled:shadow-none dark:bg-emerald-600 dark:hover:bg-emerald-700 dark:disabled:bg-[var(--surface-hover)] dark:disabled:text-slate-500"
             >
               {loading ? (
                 <>
@@ -217,7 +217,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <footer className="mt-8 flex items-center justify-between border-t border-[#e2e7e8] pt-5 text-xs text-[#7b888c]">
+          <footer className="mt-8 flex items-center justify-between border-t border-[#e2e7e8] pt-5 text-xs text-[#7b888c] dark:border-slate-700 dark:text-slate-400">
             <span className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#3bb273]" />
               服务运行正常

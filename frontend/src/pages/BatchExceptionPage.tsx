@@ -190,8 +190,14 @@ function categoryDistribution(rows: Row[]): CategoryDatum[] {
 }
 
 const CHART_COLORS = ['#2563eb', '#14b8a6', '#f59e0b', '#ef4444', '#8b5cf6', '#64748b', '#ec4899', '#0f766e'];
-const chartTick = { fontSize: 10, fill: '#64748b' };
-const chartTooltip = { borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)' };
+const chartTick = { fontSize: 10, fill: 'var(--chart-label)' };
+const chartTooltip = {
+  borderRadius: 8,
+  border: '1px solid var(--chart-tooltip-border)',
+  backgroundColor: 'var(--chart-tooltip-background)',
+  color: 'var(--chart-tooltip-text)',
+  fontSize: 12,
+};
 
 function ColumnFilter({ label, values, selectedValues, searchValue, onSearchChange, onChange }: {
   label: string;
@@ -296,10 +302,10 @@ function StackedDistributionChart({ title, data, onSelect }: {
               if (datum) onSelect(datum);
             }}
           >
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
             <XAxis dataKey="name" tick={chartTick} interval={0} angle={data.length > 7 ? -25 : 0} textAnchor={data.length > 7 ? 'end' : 'middle'} height={data.length > 7 ? 46 : 24} tickLine={false} axisLine={false} />
             <YAxis allowDecimals={false} tick={chartTick} width={28} tickLine={false} axisLine={false} />
-            <Tooltip contentStyle={chartTooltip} cursor={{ fill: '#f8fafc' }} />
+            <Tooltip contentStyle={chartTooltip} cursor={{ fill: 'var(--chart-hover)' }} />
             <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={8} />
             <Bar dataKey="bu" name="BU责任" stackId="responsibility" fill="#2563eb" maxBarSize={34} isAnimationActive={false} />
             <Bar dataKey="nonBu" name="非BU责任" stackId="responsibility" fill="#f59e0b" maxBarSize={34} radius={[3, 3, 0, 0]} isAnimationActive={false} />
