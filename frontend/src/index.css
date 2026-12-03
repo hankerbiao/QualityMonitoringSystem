@@ -270,7 +270,6 @@ body {
   --rty-row-even: #fbfdff;
   --rty-row-odd: #f3f7fe;
   --rty-row-hover: #e5f0fe;
-  --rty-cell-empty: #f1f5fb;
   --rty-summary-normal-bg: #e4f2fe;
   --rty-summary-normal-hover: #d4e9fd;
   --rty-summary-normal-text: #0b4f78;
@@ -311,7 +310,6 @@ body {
   --rty-row-even: #131e2c;
   --rty-row-odd: #172435;
   --rty-row-hover: #213247;
-  --rty-cell-empty: #101926;
   --rty-summary-normal-bg: #12283d;
   --rty-summary-normal-hover: #193550;
   --rty-summary-normal-text: #bae6fd;

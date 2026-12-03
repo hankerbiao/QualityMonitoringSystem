@@ -1026,7 +1026,7 @@ export default function AlertConfigModal({
                               return (
                                 <td 
                                   key={month} 
-                                  className={`px-2 py-2 border-r border-[var(--rty-border-subtle)] text-center ${hasData ? 'text-[var(--rty-text-primary)]' : 'bg-[var(--rty-cell-empty)] text-xs font-medium text-[var(--rty-text-muted)]'}`}
+                                  className={`px-2 py-2 border-r border-[var(--rty-border-subtle)] text-center ${hasData ? 'text-[var(--rty-text-primary)]' : 'text-xs font-medium text-[var(--rty-text-muted)]'}`}
                                   title={cell?.text || ''}
                                 >
                                   {hasData ? (
