@@ -180,7 +180,7 @@ export default function CycleDetailModal({
             <div className="py-12 text-center text-sm font-medium text-[var(--rty-text-muted)]">暂无明细数据</div>
           ) : (
             <table className={`w-full border border-[var(--rty-border)] text-left text-xs ${tab === 'orders' ? 'min-w-[900px]' : 'min-w-[1300px]'}`}>
-              <thead className="sticky top-0 z-10 border-b border-[var(--rty-table-header-border)] bg-[var(--rty-table-header)] text-[var(--rty-text-primary)]">
+              <thead className="sticky top-0 z-10 border-b border-[var(--rty-table-header-border)] bg-[var(--rty-table-header)] text-[var(--rty-table-header-text)]">
                 <tr>{columns.map(([key, label]) => <th key={key} className="whitespace-nowrap px-3 py-2.5 font-semibold">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-[var(--rty-border-subtle)] text-[var(--rty-text-primary)]">

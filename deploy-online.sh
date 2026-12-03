@@ -13,6 +13,18 @@ SOCKS_PROXY_URL="${DEPLOY_SOCKS_PROXY:-socks5://10.2.48.250:7897}"
 info() { printf '[deploy] %s\n' "$*"; }
 fail() { printf '[deploy] ERROR: %s\n' "$*" >&2; exit 1; }
 
+DEPLOY_TARGET="${DEPLOY_TARGET:-all}"
+if [[ $# -gt 1 ]]; then
+  fail "Usage: $0 [all|frontend|backend|--frontend-only|--backend-only]"
+elif [[ $# -eq 1 ]]; then
+  case "$1" in
+    all) DEPLOY_TARGET="all" ;;
+    frontend|--frontend-only) DEPLOY_TARGET="frontend" ;;
+    backend|--backend-only) DEPLOY_TARGET="backend" ;;
+    *) fail "Unknown target '$1'. Usage: $0 [all|frontend|backend|--frontend-only|--backend-only]" ;;
+  esac
+fi
+
 command -v git >/dev/null 2>&1 || fail "git is required"
 command -v sshpass >/dev/null 2>&1 || fail "sshpass is required for password-based SSH"
 
@@ -29,10 +41,10 @@ git push origin "$deploy_commit:refs/heads/$branch"
 export SSHPASS="${DEPLOY_SSH_PASSWORD:-test123}"
 unset DEPLOY_SSH_PASSWORD
 
-printf -v remote_command 'APP_DIR=%q HTTP_PROXY_URL=%q SOCKS_PROXY_URL=%q DEPLOY_BRANCH=%q DEPLOY_COMMIT=%q bash -s' \
-  "$REMOTE_DIR" "$HTTP_PROXY_URL" "$SOCKS_PROXY_URL" "$branch" "$deploy_commit"
+printf -v remote_command 'APP_DIR=%q HTTP_PROXY_URL=%q SOCKS_PROXY_URL=%q DEPLOY_BRANCH=%q DEPLOY_COMMIT=%q DEPLOY_TARGET=%q bash -s' \
+  "$REMOTE_DIR" "$HTTP_PROXY_URL" "$SOCKS_PROXY_URL" "$branch" "$deploy_commit" "$DEPLOY_TARGET"
 
-info "Deploying on ${REMOTE_HOST}:${REMOTE_DIR}"
+info "Deploying (${DEPLOY_TARGET}) on ${REMOTE_HOST}:${REMOTE_DIR}"
 sshpass -e ssh \
   -o ConnectTimeout=15 \
   -o StrictHostKeyChecking=accept-new \
@@ -91,19 +103,40 @@ git merge --ff-only "$DEPLOY_COMMIT"
 printf '[deploy] Validating Compose configuration\n'
 docker compose -f docker/compose.yaml config --quiet
 
-printf '[deploy] Building and starting Docker services\n'
-docker compose -f docker/compose.yaml up -d --build
+printf '[deploy] Building and starting Docker services (%s)\n' "$DEPLOY_TARGET"
+case "$DEPLOY_TARGET" in
+  frontend)
+    docker compose -f docker/compose.yaml up -d --build --no-deps frontend
+    check_services=(frontend)
+    ;;
+  backend)
+    docker compose -f docker/compose.yaml up -d --build --no-deps backend
+    check_services=(backend)
+    ;;
+  *)
+    docker compose -f docker/compose.yaml up -d --build
+    check_services=(backend frontend)
+    ;;
+esac
 
-backend_container="$(docker compose -f docker/compose.yaml ps -q backend)"
-frontend_container="$(docker compose -f docker/compose.yaml ps -q frontend)"
-[[ -n "$backend_container" && -n "$frontend_container" ]] \
-  || { printf '[deploy] ERROR: expected service containers were not created\n' >&2; exit 1; }
+containers=()
+for svc in "${check_services[@]}"; do
+  cid="$(docker compose -f docker/compose.yaml ps -q "$svc")"
+  [[ -n "$cid" ]] || { printf '[deploy] ERROR: expected %s container was not created\n' "$svc" >&2; exit 1; }
+  containers+=("$cid")
+done
 
 healthy=false
 for attempt in $(seq 1 60); do
-  backend_status="$(docker inspect --format '{{.State.Health.Status}}' "$backend_container" 2>/dev/null || true)"
-  frontend_status="$(docker inspect --format '{{.State.Health.Status}}' "$frontend_container" 2>/dev/null || true)"
-  if [[ "$backend_status" == healthy && "$frontend_status" == healthy ]]; then
+  all_healthy=true
+  for cid in "${containers[@]}"; do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || true)"
+    if [[ "$status" != healthy ]]; then
+      all_healthy=false
+      break
+    fi
+  done
+  if [[ "$all_healthy" == true ]]; then
     healthy=true
     break
   fi
@@ -112,12 +145,12 @@ done
 
 if [[ "$healthy" != true ]]; then
   printf '[deploy] ERROR: service health check timed out; recent logs follow\n' >&2
-  docker compose -f docker/compose.yaml logs --tail=60 >&2 || true
+  docker compose -f docker/compose.yaml logs --tail=60 "${check_services[@]}" >&2 || true
   exit 1
 fi
 
 printf '[deploy] Health checks passed\n'
-docker compose -f docker/compose.yaml ps
+docker compose -f docker/compose.yaml ps "${check_services[@]}"
 REMOTE_SCRIPT
 
 info "Deployment completed"

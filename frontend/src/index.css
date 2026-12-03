@@ -247,42 +247,43 @@ body {
 
 :root {
   color-scheme: light;
-  --surface-page: #e9eef5;
-  --surface-raised: #f5f7fa;
-  --surface-hover: #e4ebf4;
-  --chart-grid: #cbd5e1;
+  --surface-page: #f0f5fc;
+  --surface-raised: #f9fbff;
+  --surface-hover: #e6f0fd;
+  --chart-grid: #d4e1f2;
   --chart-label: #475569;
-  --chart-tooltip-background: #f8fafc;
-  --chart-tooltip-border: #cbd5e1;
+  --chart-tooltip-background: #fcfdff;
+  --chart-tooltip-border: #c5d8f0;
   --chart-tooltip-text: #0f172a;
-  --chart-hover: #e6edf6;
+  --chart-hover: #e8f1fd;
   --chart-series-green: #047857;
   --chart-series-blue: #0369a1;
   --chart-series-amber: #d97706;
   --chart-series-primary: #1d4ed8;
-  --rty-canvas: #e5ebf3;
-  --rty-surface: #f2f5f9;
-  --rty-surface-header: #e3e9f2;
-  --rty-table-header: #d2dce8;
-  --rty-table-header-border: #b3c1d4;
-  --rty-surface-elevated: #f8fafc;
-  --rty-row-even: #f6f8fb;
-  --rty-row-odd: #eff3f8;
-  --rty-row-hover: #dce6f4;
-  --rty-cell-empty: #e7edf4;
-  --rty-summary-normal-bg: #dbeaf9;
-  --rty-summary-normal-hover: #cbe1f7;
-  --rty-summary-normal-text: #0c4a6e;
-  --rty-summary-normal-sub: #1e5f87;
-  --rty-summary-l6-bg: #e9e3fa;
-  --rty-summary-l6-hover: #ddd5f6;
+  --rty-canvas: #eef4fc;
+  --rty-surface: #f9fbff;
+  --rty-surface-header: #eff5fe;
+  --rty-table-header: #dfecfc;
+  --rty-table-header-text: #173a64;
+  --rty-table-header-border: #bfd6f6;
+  --rty-surface-elevated: #fcfdff;
+  --rty-row-even: #fbfdff;
+  --rty-row-odd: #f3f7fe;
+  --rty-row-hover: #e5f0fe;
+  --rty-cell-empty: #f1f5fb;
+  --rty-summary-normal-bg: #e4f2fe;
+  --rty-summary-normal-hover: #d4e9fd;
+  --rty-summary-normal-text: #0b4f78;
+  --rty-summary-normal-sub: #1c6591;
+  --rty-summary-l6-bg: #efe9fe;
+  --rty-summary-l6-hover: #e3d9fc;
   --rty-summary-l6-text: #4c1d95;
-  --rty-summary-l6-sub: #5b2ea6;
-  --rty-border: #c4cfde;
-  --rty-border-subtle: #d5dfea;
+  --rty-summary-l6-sub: #6232b2;
+  --rty-border: #ccdcf0;
+  --rty-border-subtle: #dde8f6;
   --rty-text-primary: #0f172a;
   --rty-text-secondary: #334155;
-  --rty-text-muted: #475569;
+  --rty-text-muted: #4b5d73;
 }
 
 .dark {
@@ -304,6 +305,7 @@ body {
   --rty-surface: #131e2c;
   --rty-surface-header: #182538;
   --rty-table-header: #1d2d44;
+  --rty-table-header-text: #e2ecf8;
   --rty-table-header-border: #3a506d;
   --rty-surface-elevated: #162232;
   --rty-row-even: #131e2c;
@@ -463,11 +465,11 @@ body {
 }
 
 :root:not(.dark) .rty-total-cell.bg-slate-100 {
-  background-color: #e4ebf4;
+  background-color: #eaf2fd;
 }
 
 :root:not(.dark) .rty-total-cell.bg-yellow-100 {
-  background-color: #f6e7a8;
+  background-color: #fef3c7;
 }
 
 .dark [class~="bg-yellow-100"] {

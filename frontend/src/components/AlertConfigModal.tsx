@@ -925,13 +925,13 @@ export default function AlertConfigModal({
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 z-20 bg-[var(--rty-table-header)] border-b border-[var(--rty-table-header-border)]">
                       <tr>
-                        <th className="px-3 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-bold text-[var(--rty-text-primary)] whitespace-nowrap sticky left-0 bg-[var(--rty-table-header)] z-10">机型</th>
-                        <th className="px-2.5 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold text-[var(--rty-text-primary)] text-center whitespace-nowrap">集团标准</th>
-                        <th className="px-2.5 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold text-[var(--rty-text-primary)] text-center whitespace-nowrap">5000公司标准</th>
+                        <th className="px-3 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-bold text-[var(--rty-table-header-text)] whitespace-nowrap sticky left-0 bg-[var(--rty-table-header)] z-10">机型</th>
+                        <th className="px-2.5 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold text-[var(--rty-table-header-text)] text-center whitespace-nowrap">集团标准</th>
+                        <th className="px-2.5 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold text-[var(--rty-table-header-text)] text-center whitespace-nowrap">5000公司标准</th>
                         {heatmapMonths.map(month => (
-                          <th key={month} className="px-2 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold tabular-nums text-[var(--rty-text-primary)] text-center min-w-[78px]">{month}</th>
+                          <th key={month} className="px-2 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold tabular-nums text-[var(--rty-table-header-text)] text-center min-w-[78px]">{month}</th>
                         ))}
-                        <th className="px-2.5 py-2.5 border-l border-[var(--rty-table-header-border)] text-xs font-bold text-[var(--rty-text-primary)] text-center whitespace-nowrap bg-[var(--rty-table-header)]">产量汇总</th>
+                        <th className="px-2.5 py-2.5 border-l border-[var(--rty-table-header-border)] text-xs font-bold text-[var(--rty-table-header-text)] text-center whitespace-nowrap bg-[var(--rty-table-header)]">产量汇总</th>
                       </tr>
                     </thead>
                     <tbody>
