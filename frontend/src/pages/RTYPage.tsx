@@ -199,17 +199,17 @@ export default function RTYPage() {
   }, [data, sortField, sortDirection]);
 
   return (
-    <div className="h-screen bg-slate-50 flex flex-col overflow-hidden">
+    <div className="h-screen bg-[var(--rty-canvas)] flex flex-col overflow-hidden">
       {/* 顶部导航 */}
-      <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-3 sticky top-0 z-10">
+      <header className="bg-[var(--rty-surface)] border-b border-[var(--rty-border)] px-4 py-3 flex items-center justify-between gap-3 sticky top-0 z-10">
         <div className="flex min-w-0 items-center gap-3">
           <button 
             onClick={() => navigate('/')}
-            className="shrink-0 p-1.5 hover:bg-slate-100 rounded-sm transition-colors text-slate-500"
+            className="shrink-0 p-1.5 hover:bg-[var(--rty-surface-header)] rounded-sm transition-colors text-[var(--rty-text-secondary)]"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <h1 className="truncate text-base font-semibold text-slate-800 sm:text-lg"><span className="hidden lg:inline">QualiBoard 品质看板 — </span>RTY 整机综合直通率</h1>
+          <h1 className="truncate text-base font-bold text-[var(--rty-text-primary)] sm:text-lg"><span className="hidden lg:inline">QualiBoard 品质看板 — </span>RTY 整机综合直通率</h1>
           <HelpTooltip label="查看 RTY 指标口径" align="end">
             RTY 使用订单数量 GAMNG 作为分母；订单状态 DLID、RELEASED 及订单类型 C001 已排除，L6 订单单独统计。
           </HelpTooltip>

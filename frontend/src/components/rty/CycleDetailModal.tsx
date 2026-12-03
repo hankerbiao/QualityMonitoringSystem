@@ -109,18 +109,18 @@ export default function CycleDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="cycle-detail-title"
-        className="flex max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl"
+        className="flex max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface)] shadow-xl"
       >
-        <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-5">
+        <header className="flex items-start justify-between gap-4 border-b border-[var(--rty-border)] bg-[var(--rty-surface-header)] px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-start gap-2.5">
             <FileSearch className="mt-0.5 size-4 shrink-0 text-cyan-700" />
             <div className="min-w-0">
-              <h2 id="cycle-detail-title" className="truncate text-sm font-semibold text-slate-900">{title}</h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <h2 id="cycle-detail-title" className="truncate text-sm font-bold text-[var(--rty-text-primary)]">{title}</h2>
+              <p className="mt-1 text-xs font-medium tabular-nums text-[var(--rty-text-secondary)]">
                 {query.dateFrom} 至 {query.dateTo}
-                <span className="mx-2 text-slate-300">|</span>
+                <span className="mx-2 text-[var(--rty-border)]">|</span>
                 {query.orderScope === 'normal' ? '普通订单' : 'L6订单'}
-                <span className="mx-2 text-slate-300">|</span>
+                <span className="mx-2 text-[var(--rty-border)]">|</span>
                 产量 {inputCount.toLocaleString('zh-CN')} · 故障 {defectCount.toLocaleString('zh-CN')} · RTY {rtyRate === null ? '-' : `${rtyRate.toFixed(2)}%`}
               </p>
             </div>
@@ -129,7 +129,7 @@ export default function CycleDetailModal({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-[var(--rty-text-secondary)] hover:bg-[var(--rty-row-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
             title="关闭明细"
             aria-label="关闭明细"
           >
@@ -137,34 +137,34 @@ export default function CycleDetailModal({
           </button>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2 sm:px-5">
-          <div role="tablist" aria-label="周期统计明细类型" className="inline-flex rounded-sm border border-slate-200 p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rty-border-subtle)] bg-[var(--rty-surface)] px-4 py-2 sm:px-5">
+          <div role="tablist" aria-label="周期统计明细类型" className="inline-flex rounded-sm border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] p-0.5">
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'orders'}
               onClick={() => setTab('orders')}
-              className={`rounded-sm px-3 py-1.5 text-xs font-medium ${tab === 'orders' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+              className={`rounded-sm px-3 py-1.5 text-xs font-semibold ${tab === 'orders' ? 'bg-slate-800 text-white' : 'text-[var(--rty-text-secondary)] hover:bg-[var(--rty-surface-header)]'}`}
             >
               订单 / 产量
-              <span className="ml-1.5 tabular-nums opacity-75">{data.orders.length}</span>
+              <span className="ml-1.5 tabular-nums">{data.orders.length}</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'faults'}
               onClick={() => setTab('faults')}
-              className={`rounded-sm px-3 py-1.5 text-xs font-medium ${tab === 'faults' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+              className={`rounded-sm px-3 py-1.5 text-xs font-semibold ${tab === 'faults' ? 'bg-slate-800 text-white' : 'text-[var(--rty-text-secondary)] hover:bg-[var(--rty-surface-header)]'}`}
             >
               维修记录
-              <span className="ml-1.5 tabular-nums opacity-75">{data.faults.length}</span>
+              <span className="ml-1.5 tabular-nums">{data.faults.length}</span>
             </button>
           </div>
           <button
             type="button"
             onClick={exportRows}
             disabled={loading || exporting || rows.length === 0}
-            className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] px-2.5 text-xs font-semibold text-[var(--rty-text-primary)] hover:bg-[var(--rty-surface-header)] disabled:cursor-not-allowed disabled:opacity-45"
             title={`导出${tab === 'orders' ? '订单 / 产量' : '维修记录'}明细`}
           >
             <Download className="size-3.5" />
@@ -172,22 +172,22 @@ export default function CycleDetailModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">
+        <div className="min-h-0 flex-1 overflow-auto bg-[var(--rty-surface)] p-3 sm:p-4">
           {error && <p role="alert" className="mb-3 text-xs text-red-700">{error}</p>}
           {loading ? (
-            <div className="py-12 text-center text-sm text-slate-500">正在加载明细...</div>
+            <div className="py-12 text-center text-sm font-medium text-[var(--rty-text-muted)]">正在加载明细...</div>
           ) : rows.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">暂无明细数据</div>
+            <div className="py-12 text-center text-sm font-medium text-[var(--rty-text-muted)]">暂无明细数据</div>
           ) : (
-            <table className={`w-full text-left text-xs ${tab === 'orders' ? 'min-w-[900px]' : 'min-w-[1300px]'}`}>
-              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600">
-                <tr>{columns.map(([key, label]) => <th key={key} className="whitespace-nowrap px-3 py-2 font-semibold">{label}</th>)}</tr>
+            <table className={`w-full border border-[var(--rty-border)] text-left text-xs ${tab === 'orders' ? 'min-w-[900px]' : 'min-w-[1300px]'}`}>
+              <thead className="sticky top-0 z-10 border-b border-[var(--rty-table-header-border)] bg-[var(--rty-table-header)] text-[var(--rty-text-primary)]">
+                <tr>{columns.map(([key, label]) => <th key={key} className="whitespace-nowrap px-3 py-2.5 font-semibold">{label}</th>)}</tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
+              <tbody className="divide-y divide-[var(--rty-border-subtle)] text-[var(--rty-text-primary)]">
                 {rows.map((row, index) => (
-                  <tr key={`${String(row.AUFNR || '')}:${String(row.PCODE || '')}:${index}`} className="hover:bg-slate-50">
+                  <tr key={`${String(row.AUFNR || '')}:${String(row.PCODE || '')}:${index}`} className={`${index % 2 === 0 ? 'bg-[var(--rty-row-even)]' : 'bg-[var(--rty-row-odd)]'} hover:bg-[var(--rty-row-hover)] transition-colors`}>
                     {columns.map(([key]) => (
-                      <td key={key} className="max-w-64 px-3 py-2" title={String(row[key] ?? '')}>
+                      <td key={key} className="max-w-64 px-3 py-2 font-medium tabular-nums" title={String(row[key] ?? '')}>
                         {row[key] === null || row[key] === undefined || row[key] === '' ? '-' : String(row[key])}
                       </td>
                     ))}
@@ -197,7 +197,7 @@ export default function CycleDetailModal({
             </table>
           )}
         </div>
-        <footer className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500 sm:px-5">
+        <footer className="border-t border-[var(--rty-border)] bg-[var(--rty-surface-header)] px-4 py-2.5 text-xs font-medium tabular-nums text-[var(--rty-text-secondary)] sm:px-5">
           当前列表 {rows.length.toLocaleString('zh-CN')} 条
         </footer>
       </section>

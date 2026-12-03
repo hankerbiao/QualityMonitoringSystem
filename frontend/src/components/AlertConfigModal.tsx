@@ -188,25 +188,25 @@ function CycleTimeRangePicker({
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={`flex h-9 w-full min-w-0 items-center gap-2 rounded-md border bg-white px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:min-w-[220px] ${
-          open ? 'border-blue-400 ring-2 ring-blue-500/15' : 'border-slate-200 hover:border-slate-300'
+        className={`flex h-9 w-full min-w-0 items-center gap-2 rounded-md border bg-[var(--rty-surface-elevated)] px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:min-w-[230px] ${
+          open ? 'border-blue-500 ring-2 ring-blue-500/15' : 'border-[var(--rty-border)] hover:border-slate-400'
         }`}
       >
-        <span className="flex size-6 shrink-0 items-center justify-center rounded bg-blue-50 text-blue-600">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded bg-blue-50 text-blue-700">
           <CalendarDays className="size-3.5" aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-medium text-slate-800">{selectedLabel}</span>
-          <span className="block truncate font-mono text-[10px] text-slate-500">{appliedStart} 至 {appliedEnd}</span>
+          <span className="block text-xs font-semibold text-[var(--rty-text-primary)]">{selectedLabel}</span>
+          <span className="block truncate font-mono text-[11px] font-medium tabular-nums text-[var(--rty-text-muted)]">{appliedStart} 至 {appliedEnd}</span>
         </span>
-        <ChevronDown className={`size-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown className={`size-4 shrink-0 text-[var(--rty-text-muted)] transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
 
       {open && createPortal(
-        <div ref={dialogRef} role="dialog" aria-label="选择统计日期" className="fixed z-[100] max-h-[calc(100vh-1rem)] w-[min(420px,calc(100vw-1rem))] overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg shadow-slate-900/10">
-          <div className="border-b border-slate-100 bg-slate-50 px-3 py-2.5">
+        <div ref={dialogRef} role="dialog" aria-label="选择统计日期" className="fixed z-[100] max-h-[calc(100vh-1rem)] w-[min(420px,calc(100vw-1rem))] overflow-y-auto rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] shadow-lg shadow-slate-900/10">
+          <div className="border-b border-[var(--rty-border)] bg-[var(--rty-surface-header)] px-3 py-2.5">
             <div className="flex items-center gap-1">
-              <p className="text-xs font-semibold text-slate-700">统计日期</p>
+              <p className="text-xs font-bold text-[var(--rty-text-primary)]">统计日期</p>
               <HelpTooltip label="查看周期筛选说明">
                 按订单计划开始日期筛选；图表按自然月汇总。
               </HelpTooltip>
@@ -224,8 +224,8 @@ function CycleTimeRangePicker({
                     setOpen(false);
                   }}
                   aria-pressed={active}
-                  className={`h-8 rounded-md border px-1 text-center text-[11px] font-medium transition-colors ${
-                    active ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50/50'
+                  className={`h-8 rounded-md border px-1 text-center text-xs font-medium transition-colors ${
+                    active ? 'border-blue-500 bg-blue-50 text-blue-800 font-semibold' : 'border-[var(--rty-border)] bg-[var(--rty-surface)] text-[var(--rty-text-primary)] hover:border-blue-300 hover:bg-blue-50/60'
                   }`}
                 >
                   {preset.label}
@@ -233,30 +233,30 @@ function CycleTimeRangePicker({
               );
             })}
           </div>
-          <div className="border-t border-slate-100 bg-white px-3 py-3">
+          <div className="border-t border-[var(--rty-border-subtle)] bg-[var(--rty-surface-elevated)] px-3 py-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700">自定义日期</span>
-              {value === 'custom' && <span className="text-[10px] font-medium text-blue-700">当前使用</span>}
+              <span className="text-xs font-bold text-[var(--rty-text-primary)]">自定义日期</span>
+              {value === 'custom' && <span className="text-[11px] font-semibold text-blue-700">当前使用</span>}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <label className="min-w-0 text-[10px] font-medium text-slate-500">
+              <label className="min-w-0 text-[11px] font-semibold text-[var(--rty-text-secondary)]">
                 开始日期
                 <input
                   type="date"
                   aria-label="开始日期"
                   value={draftStart}
                   onChange={(event) => onCustomRangeChange({ start: event.target.value, end: draftEnd })}
-                  className="mt-1 h-9 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15"
+                  className="mt-1 h-9 w-full min-w-0 rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface)] px-2 text-xs font-medium text-[var(--rty-text-primary)] outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
                 />
               </label>
-              <label className="min-w-0 text-[10px] font-medium text-slate-500">
+              <label className="min-w-0 text-[11px] font-semibold text-[var(--rty-text-secondary)]">
                 结束日期
                 <input
                   type="date"
                   aria-label="结束日期"
                   value={draftEnd}
                   onChange={(event) => onCustomRangeChange({ start: draftStart, end: event.target.value })}
-                  className="mt-1 h-9 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15"
+                  className="mt-1 h-9 w-full min-w-0 rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface)] px-2 text-xs font-medium text-[var(--rty-text-primary)] outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
                 />
               </label>
             </div>
@@ -266,10 +266,10 @@ function CycleTimeRangePicker({
               onChange={(start, end) => onCustomRangeChange({ start, end })}
               accent="blue"
               defaultExpanded={false}
-              className="mt-3 border-t border-slate-100 pt-3"
+              className="mt-3 border-t border-[var(--rty-border-subtle)] pt-3"
             />
             <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
-              <p className={`text-[10px] ${hasInvalidOrder ? 'text-rose-600' : 'text-slate-400'}`} aria-live="polite">
+              <p className={`text-[11px] font-medium ${hasInvalidOrder ? 'text-rose-600' : 'text-[var(--rty-text-muted)]'}`} aria-live="polite">
                 {hasInvalidOrder ? '开始日期不能晚于结束日期' : '包含开始日和结束日'}
               </p>
               <button
@@ -638,7 +638,7 @@ export default function AlertConfigModal({
       type="button"
       onClick={() => void exportCycleData()}
       disabled={loading || exporting || loadedQueryKey !== queryKey || filteredData.length === 0}
-      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-700 transition-colors hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
+      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] px-2.5 text-sm font-medium text-[var(--rty-text-primary)] transition-colors hover:border-cyan-400 hover:bg-cyan-50 hover:text-cyan-800 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
       title="导出趋势汇总、原始数据及各机型维修物料统计"
       aria-label={exporting ? '导出中...' : '导出'}
     >
@@ -651,21 +651,21 @@ export default function AlertConfigModal({
     <div className={embedded ? 'h-full' : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm'}>
       {exportContainer && createPortal(exportButton, exportContainer)}
       <div 
-        className={`bg-white rounded-md border border-slate-200 w-full overflow-hidden flex flex-col relative ${embedded ? 'h-full' : 'max-w-6xl shadow-xl'}`}
+        className={`bg-[var(--rty-surface)] rounded-md border border-[var(--rty-border)] w-full overflow-hidden flex flex-col relative ${embedded ? 'h-full' : 'max-w-6xl shadow-xl'}`}
         onClick={(e) => e.stopPropagation()}
         style={embedded ? undefined : { maxHeight: '90vh' }}
       >
-        <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+        <div className="px-5 py-3 border-b border-[var(--rty-border)] flex justify-between items-center bg-[var(--rty-surface-header)]">
           <div className="flex items-center gap-2">
-            <Bell className="w-4 h-4 text-slate-700" />
-            <h3 className="text-base font-semibold text-slate-800">周期统计</h3>
+            <Bell className="w-4 h-4 text-[var(--rty-text-primary)]" />
+            <h3 className="text-base font-bold text-[var(--rty-text-primary)]">周期统计</h3>
           </div>
           <div className="flex items-center gap-4">
             {!exportContainer && exportButton}
             {embedded && onDetailOpen && (
               <button
                 onClick={onDetailOpen}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] text-xs font-semibold text-[var(--rty-text-primary)] hover:bg-[var(--rty-row-hover)] transition-colors"
               >
                 <FileText className="w-3.5 h-3.5 text-blue-600" />
                 详情
@@ -674,7 +674,7 @@ export default function AlertConfigModal({
             {!embedded && (
               <button
                 onClick={() => onClose?.()}
-                className="p-1 rounded-sm hover:bg-slate-200 text-slate-500 transition-colors"
+                className="p-1 rounded-sm hover:bg-[var(--rty-row-hover)] text-[var(--rty-text-secondary)] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -682,7 +682,7 @@ export default function AlertConfigModal({
           </div>
         </div>
         
-        <div className="p-6 overflow-y-auto bg-white flex flex-col gap-6 relative">
+        <div className="p-6 overflow-y-auto bg-[var(--rty-surface)] flex flex-col gap-6 relative">
           {fetchError && (
             <div role="alert" className="flex items-center justify-between gap-3 rounded-sm border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               <span>{fetchError}</span>
@@ -691,77 +691,77 @@ export default function AlertConfigModal({
           )}
           {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
           {(loading || (!fetchError && loadedQueryKey !== queryKey)) && (
-            <div className="absolute inset-0 z-20 bg-white/70 flex items-center justify-center">
+            <div className="absolute inset-0 z-20 bg-[var(--rty-surface)]/75 flex items-center justify-center">
               <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
             </div>
           )}
           <div className="flex flex-col gap-4">
-            <h4 className="text-sm font-semibold text-slate-800 border-b border-slate-100 pb-2">当前周期统计概览</h4>
+            <h4 className="text-sm font-bold text-[var(--rty-text-primary)] border-b border-[var(--rty-border-subtle)] pb-2">当前周期统计概览</h4>
 
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-              <div className="p-3 border border-slate-200 rounded-sm bg-slate-50">
-                <p className="text-[11px] text-slate-500 font-semibold mb-1">周期内累计投入</p>
-                <p className="text-lg font-bold text-slate-800">{totalInput.toLocaleString()} <span className="text-xs font-normal text-slate-500">台</span></p>
+              <div className="p-3 border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface-elevated)]">
+                <p className="text-xs text-[var(--rty-text-muted)] font-semibold mb-1">周期内累计投入</p>
+                <p className="text-lg font-bold tabular-nums text-[var(--rty-text-primary)]">{totalInput.toLocaleString()} <span className="text-xs font-medium text-[var(--rty-text-muted)]">台</span></p>
               </div>
-              <div className="p-3 border border-slate-200 rounded-sm bg-slate-50">
-                <p className="text-[11px] text-slate-500 font-semibold mb-1">综合平均直通率</p>
-                <p className="text-lg font-bold text-slate-800">{avgRty}%</p>
+              <div className="p-3 border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface-elevated)]">
+                <p className="text-xs text-[var(--rty-text-muted)] font-semibold mb-1">综合平均直通率</p>
+                <p className="text-lg font-bold tabular-nums text-[var(--rty-text-primary)]">{avgRty}%</p>
               </div>
-              <div className="p-3 border border-slate-200 rounded-sm bg-slate-50">
-                <p className="text-[11px] text-slate-500 font-semibold mb-1">周期内总故障数</p>
-                <p className="text-lg font-bold text-slate-800">{totalDefect.toLocaleString()} <span className="text-xs font-normal text-slate-500">件</span></p>
+              <div className="p-3 border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface-elevated)]">
+                <p className="text-xs text-[var(--rty-text-muted)] font-semibold mb-1">周期内总故障数</p>
+                <p className="text-lg font-bold tabular-nums text-[var(--rty-text-primary)]">{totalDefect.toLocaleString()} <span className="text-xs font-medium text-[var(--rty-text-muted)]">件</span></p>
               </div>
-              <div className="p-3 border border-slate-200 rounded-sm bg-slate-50">
-                <p className="text-[11px] text-slate-500 font-semibold mb-1">产量最高月份</p>
-                <p className="text-lg font-bold text-slate-800">{maxInputMonth}</p>
+              <div className="p-3 border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface-elevated)]">
+                <p className="text-xs text-[var(--rty-text-muted)] font-semibold mb-1">产量最高月份</p>
+                <p className="text-lg font-bold tabular-nums text-[var(--rty-text-primary)]">{maxInputMonth}</p>
               </div>
-              <div className="p-3 border border-slate-200 rounded-sm bg-slate-50">
-                <p className="text-[11px] text-slate-500 font-semibold mb-1">高风险机型 (故障率最高)</p>
-                <p className="text-sm font-bold text-slate-800 mt-1 truncate" title={highestRiskModel}>{highestRiskModel}</p>
+              <div className="p-3 border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface-elevated)]">
+                <p className="text-xs text-[var(--rty-text-muted)] font-semibold mb-1">高风险机型 (故障率最高)</p>
+                <p className="text-sm font-bold text-[var(--rty-text-primary)] mt-1 truncate" title={highestRiskModel}>{highestRiskModel}</p>
               </div>
-              <div className="p-3 border border-slate-200 rounded-sm bg-slate-50">
-                <p className="text-[11px] text-slate-500 font-semibold mb-1">最佳表现机型 (RTY最高)</p>
-                <p className="text-sm font-bold text-slate-800 mt-1 truncate" title={bestModel}>{bestModel}</p>
+              <div className="p-3 border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface-elevated)]">
+                <p className="text-xs text-[var(--rty-text-muted)] font-semibold mb-1">最佳表现机型 (RTY最高)</p>
+                <p className="text-sm font-bold text-[var(--rty-text-primary)] mt-1 truncate" title={bestModel}>{bestModel}</p>
               </div>
             </div>
           </div>
 
           {/* 下方：趋势图表及表格 */}
-          <div className="w-full border-t border-slate-100 pt-6">
+          <div className="w-full border-t border-[var(--rty-border-subtle)] pt-6">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <h4 className="text-sm font-semibold text-slate-800">月度生产量及直通率趋势 (按机型)</h4>
+                <h4 className="text-sm font-bold text-[var(--rty-text-primary)]">月度生产量及直通率趋势 (按机型)</h4>
                 {/* 视图切换 */}
-                <div className="flex border border-slate-200 rounded-sm overflow-hidden">
+                <div className="flex border border-[var(--rty-border)] rounded-sm overflow-hidden">
                   <button
                     onClick={() => setViewMode('heatmap')}
-                    className={`px-3 py-1 text-xs ${viewMode === 'heatmap' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                    className={`px-3 py-1 text-xs font-medium ${viewMode === 'heatmap' ? 'bg-blue-600 text-white font-semibold' : 'bg-[var(--rty-surface-elevated)] text-[var(--rty-text-secondary)] hover:bg-[var(--rty-surface-header)]'}`}
                   >
                     热力图
                   </button>
                   <button
                     onClick={() => setViewMode('chart')}
-                    className={`px-3 py-1 text-xs border-l border-slate-200 ${viewMode === 'chart' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                    className={`px-3 py-1 text-xs font-medium border-l border-[var(--rty-border)] ${viewMode === 'chart' ? 'bg-blue-600 text-white font-semibold' : 'bg-[var(--rty-surface-elevated)] text-[var(--rty-text-secondary)] hover:bg-[var(--rty-surface-header)]'}`}
                   >
                     趋势图
                   </button>
                 </div>
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--rty-text-primary)]">
                   <input
                     type="checkbox"
                     checked={showScopeSummaries}
                     onChange={(event) => setShowScopeSummaries(event.target.checked)}
-                    className="size-3.5 rounded border-slate-300 accent-blue-600"
+                    className="size-3.5 rounded border-slate-400 accent-blue-600"
                   />
                   显示订单汇总
                 </label>
                 {onOrderScopeChange && (
-                  <div className="inline-flex h-7 overflow-hidden rounded-sm border border-slate-300 text-[11px] font-medium" aria-label="订单范围">
+                  <div className="inline-flex h-7 overflow-hidden rounded-sm border border-[var(--rty-border)] text-xs font-medium" aria-label="订单范围">
                     <button
                       type="button"
                       onClick={() => onOrderScopeChange('normal')}
                       aria-pressed={orderScope === 'normal'}
-                      className={`px-2.5 transition-colors ${orderScope === 'normal' ? 'bg-blue-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                      className={`px-2.5 transition-colors ${orderScope === 'normal' ? 'bg-blue-700 text-white font-semibold' : 'bg-[var(--rty-surface-elevated)] text-[var(--rty-text-secondary)] hover:bg-[var(--rty-surface-header)]'}`}
                     >
                       普通订单
                     </button>
@@ -769,7 +769,7 @@ export default function AlertConfigModal({
                       type="button"
                       onClick={() => onOrderScopeChange('l6')}
                       aria-pressed={orderScope === 'l6'}
-                      className={`border-l border-slate-300 px-2.5 transition-colors ${orderScope === 'l6' ? 'bg-blue-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                      className={`border-l border-[var(--rty-border)] px-2.5 transition-colors ${orderScope === 'l6' ? 'bg-blue-700 text-white font-semibold' : 'bg-[var(--rty-surface-elevated)] text-[var(--rty-text-secondary)] hover:bg-[var(--rty-surface-header)]'}`}
                     >
                       L6 订单
                     </button>
@@ -780,7 +780,7 @@ export default function AlertConfigModal({
                     <button
                       type="button"
                       onClick={onExcludedOrdersOpen}
-                      className="inline-flex h-7 items-center gap-1 rounded-sm border border-amber-300 bg-amber-50 px-2 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100"
+                      className="inline-flex h-7 items-center gap-1 rounded-sm border border-amber-400 bg-amber-50 px-2.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"
                     >
                       <ListFilter className="size-3.5" />
                       筛选订单
@@ -789,7 +789,7 @@ export default function AlertConfigModal({
                 )}
               </div>
               <div className="flex max-w-full items-center gap-3 overflow-x-auto">
-                <div className="flex items-center gap-2 text-xs text-slate-400" title={cacheTimeLabel ? `周期统计${cycleCacheInfo.fromCache ? '缓存' : '数据'}时间：${cacheTimeLabel}` : '周期统计数据尚未加载'}>
+                <div className="flex items-center gap-2 text-xs font-medium tabular-nums text-[var(--rty-text-muted)]" title={cacheTimeLabel ? `周期统计${cycleCacheInfo.fromCache ? '缓存' : '数据'}时间：${cacheTimeLabel}` : '周期统计数据尚未加载'}>
                   <span>{cacheTimeLabel ? `${cycleCacheInfo.fromCache ? '缓存于' : '更新于'} ${cacheTimeLabel}` : '数据尚未加载'}</span>
                   <button
                     type="button"
@@ -797,7 +797,7 @@ export default function AlertConfigModal({
                     disabled={loading}
                     aria-label="刷新周期统计数据"
                     title="刷新周期统计数据"
-                    className="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] text-[var(--rty-text-secondary)] transition-colors hover:bg-[var(--rty-surface-header)] hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
                   </button>
@@ -859,14 +859,14 @@ export default function AlertConfigModal({
                       if (event.key === 'Enter') searchCurrentFilters();
                     }}
                     placeholder="输入物料号"
-                    className="h-9 w-40 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15"
+                    className="h-9 w-40 rounded-md border border-[var(--rty-border)] bg-[var(--rty-surface-elevated)] px-2.5 text-sm font-medium text-[var(--rty-text-primary)] placeholder:text-[var(--rty-text-muted)] outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => searchCurrentFilters()}
                   disabled={loading || !draftRange.start || !draftRange.end || draftRange.start > draftRange.end}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Search className="size-4" aria-hidden="true" />
                   搜索
@@ -875,17 +875,17 @@ export default function AlertConfigModal({
             </div>
 
             {trendData && trendData.length > 0 && viewMode === 'chart' && (
-              <div className="mb-8 border border-slate-200 rounded-sm p-4 bg-white">
+              <div className="mb-8 border border-[var(--rty-border)] rounded-sm p-4 bg-[var(--rty-surface-elevated)]">
                 <div className="flex justify-between items-center mb-3">
-                  <h5 className="text-xs font-semibold text-slate-700">订单数量（GAMNG）与直通率（RTY）</h5>
-                  <span className="text-[10px] text-slate-400">柱：台 · 线：%</span>
+                  <h5 className="text-[13px] font-bold text-[var(--rty-text-primary)]">订单数量（GAMNG）与直通率（RTY）</h5>
+                  <span className="text-xs font-medium text-[var(--rty-text-muted)]">柱：台 · 线：%</span>
                 </div>
                 <div className="h-72 text-xs">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={trendData} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
-                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fill: 'var(--chart-label)', fontSize: 10 }} dy={8} />
-                      <YAxis yAxisId="input" axisLine={false} tickLine={false} tick={{ fill: 'var(--chart-label)', fontSize: 10 }} />
+                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fill: 'var(--chart-label)', fontSize: 12 }} dy={8} />
+                      <YAxis yAxisId="input" axisLine={false} tickLine={false} tick={{ fill: 'var(--chart-label)', fontSize: 12 }} />
                       <YAxis
                         yAxisId="rty"
                         orientation="right"
@@ -893,14 +893,14 @@ export default function AlertConfigModal({
                         ticks={[0, 25, 50, 75, 100]}
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fill: 'var(--chart-label)', fontSize: 10 }}
+                        tick={{ fill: 'var(--chart-label)', fontSize: 12 }}
                         tickFormatter={(value) => `${value}%`}
                       />
                       <Tooltip
-                        contentStyle={{ borderRadius: '4px', border: '1px solid var(--chart-tooltip-border)', backgroundColor: 'var(--chart-tooltip-background)', color: 'var(--chart-tooltip-text)', fontSize: '11px' }}
+                        contentStyle={{ borderRadius: '4px', border: '1px solid var(--chart-tooltip-border)', backgroundColor: 'var(--chart-tooltip-background)', color: 'var(--chart-tooltip-text)', fontSize: '12px' }}
                         formatter={(value, name) => name?.toString().includes('RTY') ? `${Number(value).toFixed(3)}%` : Number(value).toLocaleString()}
                       />
-                      <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '10px' }} />
+                      <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '12px' }} />
                       {trendModels.map((model, index) => (
                         <Bar key={`bar-${model}`} dataKey={`${model}_input`} name={`${model} 产量`} yAxisId="input" fill={COLORS[index % COLORS.length]} fillOpacity={0.55} radius={[2, 2, 0, 0]} maxBarSize={24} />
                       ))}
@@ -918,20 +918,20 @@ export default function AlertConfigModal({
               <div className="mb-8">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-4">
-                    <h5 className="text-xs font-semibold text-slate-700">RTY 热力图</h5>
+                    <h5 className="text-[13px] font-bold text-[var(--rty-text-primary)]">RTY 热力图</h5>
                   </div>
                 </div>
-                <div role="region" aria-label="RTY 热力图表格" tabIndex={0} className="max-h-[60dvh] overflow-auto border border-slate-200 rounded-sm">
+                <div role="region" aria-label="RTY 热力图表格" tabIndex={0} className="max-h-[60dvh] overflow-auto border border-[var(--rty-border)] rounded-sm bg-[var(--rty-surface)]">
                   <table className="w-full text-left border-collapse">
-                    <thead className="sticky top-0 z-20 bg-slate-50 border-b border-slate-200">
+                    <thead className="sticky top-0 z-20 bg-[var(--rty-table-header)] border-b border-[var(--rty-table-header-border)]">
                       <tr>
-                        <th className="px-3 py-2 border-r border-slate-100 text-[11px] font-semibold text-slate-600 whitespace-nowrap sticky left-0 bg-slate-50 z-10">机型</th>
-                        <th className="px-2 py-2 border-r border-slate-100 text-[10px] text-slate-600 text-center whitespace-nowrap">集团标准</th>
-                        <th className="px-2 py-2 border-r border-slate-100 text-[10px] text-slate-600 text-center whitespace-nowrap">5000公司标准</th>
+                        <th className="px-3 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-bold text-[var(--rty-text-primary)] whitespace-nowrap sticky left-0 bg-[var(--rty-table-header)] z-10">机型</th>
+                        <th className="px-2.5 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold text-[var(--rty-text-primary)] text-center whitespace-nowrap">集团标准</th>
+                        <th className="px-2.5 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold text-[var(--rty-text-primary)] text-center whitespace-nowrap">5000公司标准</th>
                         {heatmapMonths.map(month => (
-                          <th key={month} className="px-2 py-2 border-r border-slate-100 text-[10px] text-slate-500 text-center min-w-[60px]">{month}</th>
+                          <th key={month} className="px-2 py-2.5 border-r border-[var(--rty-table-header-border)] text-xs font-semibold tabular-nums text-[var(--rty-text-primary)] text-center min-w-[78px]">{month}</th>
                         ))}
-                        <th className="px-2 py-2 border-r border-slate-100 text-[10px] font-semibold text-slate-500 text-center bg-slate-100">产量汇总</th>
+                        <th className="px-2.5 py-2.5 border-l border-[var(--rty-table-header-border)] text-xs font-bold text-[var(--rty-text-primary)] text-center whitespace-nowrap bg-[var(--rty-table-header)]">产量汇总</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -940,19 +940,26 @@ export default function AlertConfigModal({
                           ? ((row.totalInput - row.totalDefect) / row.totalInput) * 100
                           : null;
                         const tone = row.scope === 'normal'
-                          ? 'bg-sky-50 text-sky-800'
-                          : 'bg-violet-50 text-violet-800';
+                          ? 'bg-[var(--rty-summary-normal-bg)] text-[var(--rty-summary-normal-text)]'
+                          : 'bg-[var(--rty-summary-l6-bg)] text-[var(--rty-summary-l6-text)]';
+                        const subTone = row.scope === 'normal'
+                          ? 'text-[var(--rty-summary-normal-sub)]'
+                          : 'text-[var(--rty-summary-l6-sub)]';
+                        const hoverTone = row.scope === 'normal'
+                          ? 'hover:bg-[var(--rty-summary-normal-hover)]'
+                          : 'hover:bg-[var(--rty-summary-l6-hover)]';
 
                         return (
-                          <tr key={row.scope} className={`border-b border-slate-200 font-semibold ${tone}`}>
-                            <td className={`px-3 py-2 border-r border-slate-200 text-[11px] whitespace-nowrap sticky left-0 z-10 ${tone}`}>
+                          <tr key={row.scope} className={`border-b border-[var(--rty-border)] font-semibold ${tone}`}>
+                            <td className={`px-3 py-2.5 border-r border-[var(--rty-border)] text-[13px] font-bold whitespace-nowrap sticky left-0 z-10 ${tone}`}>
                               {row.label}
                             </td>
-                            <td className="text-center text-xs">-</td><td className="text-center text-xs">-</td>
+                            <td className="border-r border-[var(--rty-border-subtle)] text-center text-xs font-medium">-</td>
+                            <td className="border-r border-[var(--rty-border-subtle)] text-center text-xs font-medium">-</td>
                             {heatmapMonths.map(month => {
                               const cell = row.months[month];
                               return (
-                                <td key={month} className={`px-2 py-2 border-r border-slate-200 text-center text-[10px] ${tone}`}>
+                                <td key={month} className={`px-2 py-2 border-r border-[var(--rty-border-subtle)] text-center ${tone}`}>
                                   {cell ? (
                                     <button
                                       type="button"
@@ -963,18 +970,18 @@ export default function AlertConfigModal({
                                         inputCount: cell.inputCount,
                                         defectCount: cell.defectCount,
                                       })}
-                                      className="w-full rounded-sm px-1 py-1 leading-tight transition-colors hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                                      className={`w-full rounded-sm px-1.5 py-1 leading-snug transition-colors ${hoverTone} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600`}
                                       title="点击查看该月订单与维修明细"
                                     >
-                                      <span className="block">{cell.rtyRate.toFixed(2)}%</span>
-                                      <span className="mt-0.5 block text-[9px] font-normal opacity-80">{cell.defectCount}/{cell.inputCount}</span>
+                                      <span className="block text-[13px] font-bold tabular-nums">{cell.rtyRate.toFixed(2)}%</span>
+                                      <span className={`mt-0.5 block text-[11px] font-medium tabular-nums ${subTone}`}>{cell.defectCount}/{cell.inputCount}</span>
                                     </button>
-                                  ) : '-'}
+                                  ) : <span className="text-xs font-medium">-</span>}
                                 </td>
                               );
                             })}
-                            <td className={`px-2 py-2 border-r border-slate-200 text-center text-[10px] ${tone}`}>
-                              {totalRty === null ? '-' : (
+                            <td className={`px-2 py-2 border-l border-[var(--rty-border)] text-center ${tone}`}>
+                              {totalRty === null ? <span className="text-xs font-medium">-</span> : (
                                 <button
                                   type="button"
                                   onClick={() => openCycleDetails({
@@ -983,11 +990,11 @@ export default function AlertConfigModal({
                                     inputCount: row.totalInput,
                                     defectCount: row.totalDefect,
                                   })}
-                                  className="w-full rounded-sm px-1 py-1 leading-tight transition-colors hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                                  className={`w-full rounded-sm px-1.5 py-1 leading-snug transition-colors ${hoverTone} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600`}
                                   title="点击查看所选周期的订单与维修明细"
                                 >
-                                  <span className="block">{totalRty.toFixed(2)}%</span>
-                                  <span className="mt-0.5 block text-[9px] font-normal opacity-80">{row.totalInput.toLocaleString()} 台</span>
+                                  <span className="block text-[13px] font-bold tabular-nums">{totalRty.toFixed(2)}%</span>
+                                  <span className={`mt-0.5 block text-[11px] font-medium tabular-nums ${subTone}`}>{row.totalInput.toLocaleString()} 台</span>
                                 </button>
                               )}
                             </td>
@@ -1001,14 +1008,15 @@ export default function AlertConfigModal({
                           ? ((row.inputCount - row.defectCount) * 100) / row.inputCount
                           : null;
                         const belowGroupTarget = totalRty !== null && totalRty < groupTarget;
+                        const rowBg = idx % 2 === 0 ? 'bg-[var(--rty-row-even)]' : 'bg-[var(--rty-row-odd)]';
                         
                         return (
-                          <tr key={idx} className="border-b border-slate-100 last:border-none hover:bg-slate-50/50">
-                            <td className="px-3 py-2 border-r border-slate-100 text-[11px] font-medium text-slate-700 whitespace-nowrap sticky left-0 bg-white z-10">
+                          <tr key={idx} className={`group border-b border-[var(--rty-border-subtle)] last:border-none ${rowBg} hover:bg-[var(--rty-row-hover)] transition-colors`}>
+                            <td className={`px-3 py-2.5 border-r border-[var(--rty-border-subtle)] text-[13px] font-semibold text-[var(--rty-text-primary)] whitespace-nowrap sticky left-0 z-10 ${rowBg} group-hover:bg-[var(--rty-row-hover)] transition-colors`}>
                               {row.model}
                             </td>
-                            <td className="px-2 py-2 border-r border-slate-100 text-center text-[10px] text-slate-700">{groupTarget}%</td>
-                            <td className="px-2 py-2 border-r border-slate-100 text-center text-[10px] text-slate-700">{company5000Targets[row.model] === undefined ? '-' : `${company5000Targets[row.model]}%`}</td>
+                            <td className="px-2.5 py-2.5 border-r border-[var(--rty-border-subtle)] text-center text-xs font-medium tabular-nums text-[var(--rty-text-secondary)]">{groupTarget}%</td>
+                            <td className="px-2.5 py-2.5 border-r border-[var(--rty-border-subtle)] text-center text-xs font-medium tabular-nums text-[var(--rty-text-secondary)]">{company5000Targets[row.model] === undefined ? '-' : `${company5000Targets[row.model]}%`}</td>
                             {heatmapMonths.map(month => {
                               const cell = row.cells[month];
                               const hasData = cell?.text && cell?.text !== '-';
@@ -1018,7 +1026,7 @@ export default function AlertConfigModal({
                               return (
                                 <td 
                                   key={month} 
-                                  className={`px-2 py-2 border-r border-slate-100 text-center text-[10px] ${hasData ? 'text-slate-700' : 'bg-slate-50 text-slate-400'}`}
+                                  className={`px-2 py-2 border-r border-[var(--rty-border-subtle)] text-center ${hasData ? 'text-[var(--rty-text-primary)]' : 'bg-[var(--rty-cell-empty)] text-xs font-medium text-[var(--rty-text-muted)]'}`}
                                   title={cell?.text || ''}
                                 >
                                   {hasData ? (
@@ -1031,18 +1039,18 @@ export default function AlertConfigModal({
                                         inputCount: cell.inputCount ?? 0,
                                         defectCount: cell.defectCount ?? 0,
                                       })}
-                                      className="w-full rounded-sm px-1 py-1 leading-tight transition-colors hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                                      className="w-full rounded-sm px-1.5 py-1 leading-snug transition-colors hover:bg-[var(--rty-surface-elevated)]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
                                       title={`点击查看 ${row.model} ${month} 明细`}
                                     >
-                                      <span className="block font-semibold">{rty?.toFixed(2)}%</span>
-                                      <span className="mt-0.5 block text-[9px] opacity-75">{cell.text.split('(')[1]?.replace(')', '') || '-'}</span>
+                                      <span className="block text-[13px] font-bold tabular-nums text-[var(--rty-text-primary)]">{rty?.toFixed(2)}%</span>
+                                      <span className="mt-0.5 block text-[11px] font-medium tabular-nums text-[var(--rty-text-muted)]">{cell.text.split('(')[1]?.replace(')', '') || '-'}</span>
                                     </button>
                                   ) : '-'}
                                 </td>
                               );
                             })}
-                            <td className={`px-2 py-2 border-r border-slate-100 text-center text-[10px] font-semibold ${belowGroupTarget ? 'bg-yellow-100' : 'bg-slate-100'} ${totalRty === null ? 'text-slate-400' : 'text-slate-700'}`}>
-                              {totalRty === null ? '-' : (
+                            <td className={`rty-total-cell px-2 py-2 border-l border-[var(--rty-border)] text-center font-semibold ${belowGroupTarget ? 'bg-yellow-100' : 'bg-slate-100'} ${totalRty === null ? 'text-slate-400' : 'text-slate-700'}`}>
+                              {totalRty === null ? <span className="text-xs font-medium">-</span> : (
                                 <button
                                   type="button"
                                   onClick={() => openCycleDetails({
@@ -1051,11 +1059,11 @@ export default function AlertConfigModal({
                                     inputCount: row.inputCount,
                                     defectCount: row.defectCount,
                                   })}
-                                  className="w-full rounded-sm px-1 py-1 leading-tight transition-colors hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                                  className="w-full rounded-sm px-1.5 py-1 leading-snug transition-colors hover:bg-[var(--rty-surface-elevated)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
                                   title={`点击查看 ${row.model} 所选周期明细`}
                                 >
-                                  <span className="block">{totalRty.toFixed(2)}%</span>
-                                  <span className="mt-0.5 block text-[9px] font-normal opacity-75">{row.defectCount.toLocaleString()}/{row.inputCount.toLocaleString()}</span>
+                                  <span className="block text-[13px] font-bold tabular-nums text-[var(--rty-text-primary)]">{totalRty.toFixed(2)}%</span>
+                                  <span className="mt-0.5 block text-[11px] font-medium tabular-nums text-[var(--rty-text-secondary)]">{row.defectCount.toLocaleString()}/{row.inputCount.toLocaleString()}</span>
                                 </button>
                               )}
                             </td>
@@ -1072,7 +1080,7 @@ export default function AlertConfigModal({
         </div>
         
         {!embedded && (
-          <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end mt-auto">
+          <div className="px-5 py-3 border-t border-[var(--rty-border)] bg-[var(--rty-surface-header)] flex justify-end mt-auto">
             <button
               onClick={() => onClose?.()}
               className="px-6 py-1.5 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-sm text-sm font-medium transition-colors shadow-sm"
