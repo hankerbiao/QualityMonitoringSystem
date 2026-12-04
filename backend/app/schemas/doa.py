@@ -31,6 +31,11 @@ class DoaDimensionItem(BaseModel):
     replacementRate: float | None = None
 
 
+class DoaPartCount(BaseModel):
+    key: str
+    count: int
+
+
 class DoaTrendItem(BaseModel):
     period: str
     shippedCount: float = 0
@@ -69,6 +74,8 @@ class DoaDashboardResponse(BaseModel):
     trend: list[DoaTrendItem] = Field(default_factory=list)
     byCustomer: list[DoaDimensionItem] = Field(default_factory=list)
     byModel: list[DoaDimensionItem] = Field(default_factory=list)
+    removedPartTypes: list[DoaPartCount] = Field(default_factory=list)
+    removedPartNumbers: list[DoaPartCount] = Field(default_factory=list)
     customerOptions: list[str] = Field(default_factory=list)
     customerOptionLabels: dict[str, str] = Field(default_factory=dict)
     modelOptions: list[str] = Field(default_factory=list)

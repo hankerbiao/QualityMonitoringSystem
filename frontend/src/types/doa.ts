@@ -23,6 +23,11 @@ export interface DoaDimensionItem {
   replacementRate: number | null;
 }
 
+export interface DoaPartCount {
+  key: string;
+  count: number;
+}
+
 export interface DoaTrendItem extends DoaDimensionItem {
   period: string;
   repairServerCount: number;
@@ -49,6 +54,8 @@ export interface DoaDashboard {
   trend: DoaTrendItem[];
   byCustomer: DoaDimensionItem[];
   byModel: DoaDimensionItem[];
+  removedPartTypes?: DoaPartCount[];
+  removedPartNumbers?: DoaPartCount[];
   modelOptions?: string[];
   customerOptions?: string[];
   customerOptionLabels?: Record<string, string>;

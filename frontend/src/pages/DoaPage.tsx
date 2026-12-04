@@ -174,6 +174,7 @@ export default function DoaPage() {
   >("customer");
   const [rankingMetric, setRankingMetric] = useState<"repairRate" | "replacementRate">("repairRate");
   const [expandedRanking, setExpandedRanking] = useState<{ dimension: "customer" | "model"; key: string } | null>(null);
+  const [showAllRemovedPns, setShowAllRemovedPns] = useState(false);
   const requestId = useRef(0);
   const reportExportInProgress = useRef(false);
   const canExportAudit = user?.role === "admin" || user?.dashboardPermissions?.includes("doa-repairs");
@@ -327,6 +328,11 @@ export default function DoaPage() {
     .sort((a, b) => (b[rankingMetric] ?? -1) - (a[rankingMetric] ?? -1))
     .slice(0, 10);
   const rankingMax = Math.max(0, ...rankingItems.map((item) => item[rankingMetric] ?? 0));
+  const removedPartTypes = data?.removedPartTypes ?? [];
+  const removedPartNumbers = data?.removedPartNumbers ?? [];
+  const visibleRemovedPartNumbers = showAllRemovedPns ? removedPartNumbers : removedPartNumbers.slice(0, 20);
+  const removedPartTypeMax = Math.max(0, ...removedPartTypes.map((item) => item.count));
+  const removedPartNumberMax = Math.max(0, ...removedPartNumbers.map((item) => item.count));
   const filterSummary = [
     `日期 ${filters.dateFrom || filters.dateTo
       ? `${filters.dateFrom || "不限"} 至 ${filters.dateTo || "不限"}`
@@ -719,6 +725,60 @@ export default function DoaPage() {
               )}
             </div>
           </div>
+        </section>
+        <section aria-label="换下部件统计" className="grid gap-2.5 lg:grid-cols-2">
+          <article className="min-w-0 border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 sm:px-4">
+              <div className="flex items-center gap-1">
+                <h2 className="text-sm font-semibold text-slate-900">换下部件类型分布</h2>
+                <HelpTooltip label="查看换下部件类型统计口径">按当前 DOA 日期、客户和机型筛选关联的 SCS 服务单，统计未撤销“换下”记录中的备件名称；空名称归为“未填写”。每条换下记录计一次。</HelpTooltip>
+              </div>
+              <span className="text-xs tabular-nums text-slate-500">{num(removedPartTypes.reduce((total, item) => total + item.count, 0))} 条</span>
+            </div>
+            <div className="max-h-[300px] space-y-2 overflow-y-auto px-3 py-3 sm:px-4">
+              {loading ? <p className="py-8 text-center text-sm text-slate-500">加载中…</p> : !removedPartTypes.length ? (
+                <p className="py-8 text-center text-sm text-slate-500">暂无换下记录</p>
+              ) : removedPartTypes.map((item) => (
+                <div key={item.key}>
+                  <div className="mb-1 flex items-center gap-3 text-xs">
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={item.key}>{item.key}</span>
+                    <span className="shrink-0 font-mono tabular-nums text-slate-600">{num(item.count)} 条</span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                    <div className="h-full rounded-full bg-emerald-600" style={{ width: `${removedPartTypeMax ? item.count / removedPartTypeMax * 100 : 0}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+          <article className="min-w-0 border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 sm:px-4">
+              <div className="flex items-center gap-1">
+                <h2 className="text-sm font-semibold text-slate-900">换下部件 PN 排名</h2>
+                <HelpTooltip label="查看换下部件 PN 统计口径">按当前 DOA 日期、客户和机型筛选关联的 SCS 服务单，统计未撤销“换下”记录中的 PN；空 PN 归为“未填写”。每条换下记录计一次。</HelpTooltip>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs tabular-nums text-slate-500">{num(removedPartNumbers.reduce((total, item) => total + item.count, 0))} 条</span>
+                {removedPartNumbers.length > 20 && <button type="button" onClick={() => setShowAllRemovedPns((value) => !value)} className="text-xs font-medium text-blue-700 hover:underline">{showAllRemovedPns ? "收起" : `显示全部 ${num(removedPartNumbers.length)} 项`}</button>}
+              </div>
+            </div>
+            <div className="max-h-[300px] space-y-2 overflow-y-auto px-3 py-3 sm:px-4">
+              {loading ? <p className="py-8 text-center text-sm text-slate-500">加载中…</p> : !removedPartNumbers.length ? (
+                <p className="py-8 text-center text-sm text-slate-500">暂无换下记录</p>
+              ) : visibleRemovedPartNumbers.map((item, index) => (
+                <div key={item.key}>
+                  <div className="mb-1 flex items-center gap-3 text-xs">
+                    <span className="w-6 shrink-0 font-mono text-slate-400">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={item.key}>{item.key}</span>
+                    <span className="shrink-0 font-mono tabular-nums text-slate-600">{num(item.count)} 条</span>
+                  </div>
+                  <div className="ml-6 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                    <div className="h-full rounded-full bg-sky-600" style={{ width: `${removedPartNumberMax ? item.count / removedPartNumberMax * 100 : 0}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
         </section>
         <section className="border border-slate-200 bg-white">
           <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 sm:px-4">

@@ -21,6 +21,7 @@ from app.schemas.doa import (
     DoaDashboardResponse,
     DoaDimensionItem,
     DoaFilters,
+    DoaPartCount,
     DoaRawFilters,
     DoaRepairItem,
     DoaRepairsResponse,
@@ -79,6 +80,14 @@ def _is_valid_hardware_replacement(change: dict[str, Any]) -> bool:
         bool(change.get("service_order"))
         and not bool(change.get("is_revoked"))
         and change.get("change_type") in {"换上", "换上-up"}
+    )
+
+
+def _is_valid_removed_part(change: dict[str, Any]) -> bool:
+    return (
+        bool(change.get("service_order"))
+        and not bool(change.get("is_revoked"))
+        and change.get("change_type") == "换下"
     )
 
 
@@ -360,6 +369,7 @@ def _build_doa_repairs(
             "customer": customer,
             "customer_id": customer_id,
             "model": model,
+            "service_order": item["service_order"],
             "repair_count": quantity,
             "counted_repair_count": quantity if declaration_date else 0.0,
             "remark": "",
@@ -582,9 +592,12 @@ async def build_doa_dashboard(filters: DoaFilters) -> DoaDashboardResponse:
 
 
 async def _build_doa_dashboard(filters: DoaFilters) -> DoaDashboardResponse:
-    (orders, eligible_rows, all_repairs, _), cache_expires_at = await _doa_snapshot_with_expiry(
-        filters
-    )
+    (
+        orders,
+        eligible_rows,
+        all_repairs,
+        changes,
+    ), cache_expires_at = await _doa_snapshot_with_expiry(filters)
     repairs = _filter_dated_repairs(all_repairs, filters)
     invalid_dates = _filter_dated_repairs(all_repairs, filters, unmatched=True)
     selected_orders = _selected_orders(orders, filters)
@@ -598,6 +611,25 @@ async def _build_doa_dashboard(filters: DoaFilters) -> DoaDashboardResponse:
     repair_count = sum(item["counted_repair_count"] for item in repairs)
     replacement_count = sum(_replacement_defect_count(item) for item in repairs)
     replacement_record_count = sum(1 for item in repairs if item["has_change"])
+    selected_service_orders = {
+        item["service_order"] for item in repairs if item["service_order"]
+    }
+    removed_parts = [
+        change
+        for change in changes
+        if _is_valid_removed_part(change) and change["service_order"] in selected_service_orders
+    ]
+
+    def part_counts(field: str) -> list[DoaPartCount]:
+        counts: dict[str, int] = {}
+        for change in removed_parts:
+            key = str(change.get(field) or "").strip() or "未填写"
+            counts[key] = counts.get(key, 0) + 1
+        return [
+            DoaPartCount(key=key, count=count)
+            for key, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        ]
+
     granularity = filters.timeGranularity
 
     def period(value: Any) -> str:
@@ -682,6 +714,8 @@ async def _build_doa_dashboard(filters: DoaFilters) -> DoaDashboardResponse:
         trend=trend,
         byCustomer=dimensions("customer"),
         byModel=dimensions("model"),
+        removedPartTypes=part_counts("part_name"),
+        removedPartNumbers=part_counts("part_number"),
         customerOptions=sorted(
             {row["customer"] for row in orders + all_repairs if row["customer"]}
         ),

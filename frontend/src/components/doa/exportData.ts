@@ -74,6 +74,8 @@ export function buildDoaWorkbook(
   addSheet(workbook, '周期明细', dashboard.trend.map(item => ({ 周期: item.period, ...metrics(item), 报修序列号数: item.repairServerCount })), ['周期', ...metricHeaders, '报修序列号数'], rateHeaders);
   addSheet(workbook, '客户分析', dashboard.byCustomer.map(item => ({ 客户: item.key, ...metrics(item) })), ['客户', ...metricHeaders], rateHeaders);
   addSheet(workbook, '机型分析', dashboard.byModel.map(item => ({ 机型: item.key, ...metrics(item) })), ['机型', ...metricHeaders], rateHeaders);
+  addSheet(workbook, '换下部件类型', (dashboard.removedPartTypes ?? []).map(item => ({ 部件类型: item.key, 换下数量: item.count })), ['部件类型', '换下数量']);
+  addSheet(workbook, '换下部件PN', (dashboard.removedPartNumbers ?? []).map(item => ({ PN: item.key, 换下数量: item.count })), ['PN', '换下数量']);
   addSheet(workbook, '实际交付明细', orders.map(item => ({ 销售订单: item.salesOrder, 交货单号: item.deliveryNumber, 行项目: item.deliveryItem ?? '', 物料号: item.materialNumber ?? '', 客户: item.customer, 客户ID: item.customerId || '', 机型: item.model, 实际发货日期: item.shipmentDate, 出货数量: item.quantity })), ['销售订单', '交货单号', '行项目', '物料号', '客户', '客户ID', '机型', '实际发货日期', '出货数量']);
   if (details) {
     addSheet(workbook, '报修明细', repairRows(details.repairs), repairHeaders);
