@@ -100,8 +100,19 @@ export interface DoaRepairItem {
   repairCount: number;
   countedRepairCount?: number;
   remark?: string;
+  defectPhenomenon?: string;
+  removedPartPn?: string;
+  removedPartDesc?: string;
+  repairPerson?: string;
+  hasChange?: boolean;
   missingQuantity: boolean;
   data: Record<string, unknown>;
+}
+
+export interface DoaRepairQueryOptions {
+  keyword?: string;
+  hasChange?: boolean;
+  duplicateOnly?: boolean;
 }
 
 export interface DoaRepairsResponse {

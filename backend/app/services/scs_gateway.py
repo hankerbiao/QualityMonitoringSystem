@@ -50,6 +50,10 @@ def normalize_doa(item: dict[str, Any]) -> dict[str, Any]:
         "part_sn": _text(_first(item, "spare_part_sn", "part_sn")),
         "host_model": _text(_first(item, "host_model", "主机型号", "hostModel")),
         "product": _text(_first(item, "product_name", "product")),
+        "detail_problem": _text(_first(item, "detail_problem", "详细问题描述")),
+        "problem_conclusion": _text(_first(item, "problem_conclusion", "问题分析结论")),
+        "review_name": _text(_first(item, "review_name", "问题描述")),
+        "engineer": _text(_first(item, "engineer_uid", "engineer", "工程师")),
         "repair_count": item.get("problem_batch_number", item.get("repair_count")),
         "declare_at": _text(_first(item, "declare_time", "declare_at")),
         "accepted_at": _text(_first(item, "acceptance_time", "accepted_at")),
@@ -93,9 +97,13 @@ class ScsGateway:
         self, view_id: str, *, max_rows: int = 250_000, **filters: str
     ) -> list[dict[str, Any]]:
         text = await self.client.request_text("GET", f"/api/views/{view_id}/stream", params=filters)
-        rows = list(csv.DictReader(io.StringIO(text), delimiter="\t"))
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE)
+        fieldnames = reader.fieldnames or []
+        rows = list(reader)
         if len(rows) > max_rows:
             raise DataGatewayError(f"SCS {view_id} 结果超过单次处理上限 {max_rows} 条")
+        if view_id == "SCS_DOA" and rows and "detail_problem" not in fieldnames:
+            await self._hydrate_legacy_doa_fields(rows, filters)
         normalized_rows = [
             normalize_doa(row) if view_id == "SCS_DOA" else normalize_change(row) for row in rows
         ]
@@ -105,6 +113,32 @@ class ScsGateway:
             expected = _bool(filters["company5000"])
             normalized_rows = [row for row in normalized_rows if row["is_5000_company"] is expected]
         return normalized_rows
+
+    async def _hydrate_legacy_doa_fields(
+        self, rows: list[dict[str, Any]], filters: dict[str, str]
+    ) -> None:
+        """Backfill defect/engineer fields when talking to a gateway whose DOA stream omits them."""
+        if not hasattr(self.client, "all_view"):
+            return
+        try:
+            full_rows = await self.client.all_view("SCS_DOA", **filters)
+        except DataGatewayError:
+            return
+        by_key: dict[str, dict[str, Any]] = {}
+        for doc in full_rows:
+            for key in (
+                _text(_first(doc, "id", "_id", "_source_key")),
+                _text(doc.get("doa_code")),
+            ):
+                if key:
+                    by_key[key] = doc
+        for row in rows:
+            matched = by_key.get(_text(row.get("id"))) or by_key.get(_text(row.get("doa_code")))
+            if not matched:
+                continue
+            for field in ("detail_problem", "problem_conclusion", "review_name", "engineer_uid"):
+                if not _text(row.get(field)) and _text(matched.get(field)):
+                    row[field] = _text(matched.get(field))
 
     async def detail(self, view_id: str, record_id: str) -> dict[str, Any]:
         payload = await self.client.view_detail(view_id, record_id)

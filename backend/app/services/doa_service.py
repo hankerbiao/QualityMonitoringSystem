@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Iterable
 from datetime import datetime, timedelta, timezone
 from time import perf_counter
 from typing import Any
@@ -331,6 +331,22 @@ async def _doa_changes(service_orders: str | None) -> list[dict[str, Any]]:
     )
 
 
+def _join_unique(values: Iterable[Any], sep: str = "；") -> str:
+    seen: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if text and text not in seen:
+            seen.append(text)
+    return sep.join(seen)
+
+
+def _match_service_changes(records: list[dict[str, Any]], host_sn: str) -> list[dict[str, Any]]:
+    if not records or not host_sn:
+        return records
+    matched = [row for row in records if str(row.get("part_sn") or "").strip() == host_sn]
+    return matched or records
+
+
 def _build_doa_repairs(
     eligible: list[dict[str, Any]],
     changes: list[dict[str, Any]],
@@ -340,7 +356,16 @@ def _build_doa_repairs(
     sales_names: dict[str, str],
     delivery_names: dict[str, str],
 ) -> list[dict[str, Any]]:
-    changed = {row["service_order"] for row in changes if _is_valid_hardware_replacement(row)}
+    ups_by_service: dict[str, list[dict[str, Any]]] = {}
+    removed_by_service: dict[str, list[dict[str, Any]]] = {}
+    for change in changes:
+        service_order = str(change.get("service_order") or "").strip()
+        if not service_order:
+            continue
+        if _is_valid_hardware_replacement(change):
+            ups_by_service.setdefault(service_order, []).append(change)
+        if _is_valid_removed_part(change):
+            removed_by_service.setdefault(service_order, []).append(change)
     start, end = _accepted_bounds(filters)
     rows = []
     first_by_device: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -359,6 +384,29 @@ def _build_doa_repairs(
         model = str(item.get("host_model") or "").strip() or "未匹配机型"
         declaration_date = item["declaration_date"]
         quantity = _repair_quantity(item["repair_count"])
+        service_order = str(item.get("service_order") or "").strip()
+        host_sn = str(item.get("host_sn") or "").strip()
+        matched_removed = _match_service_changes(
+            removed_by_service.get(service_order, []), host_sn
+        )
+        matched_ups = _match_service_changes(ups_by_service.get(service_order, []), host_sn)
+        raw = item.get("raw") if isinstance(item.get("raw"), dict) else {}
+        defect_phenomenon = (
+            str(item.get("detail_problem") or "").strip()
+            or str(raw.get("detail_problem") or "").strip()
+            or str(item.get("problem_conclusion") or "").strip()
+            or str(raw.get("problem_conclusion") or "").strip()
+            or str(item.get("review_name") or "").strip()
+            or str(raw.get("review_name") or "").strip()
+        )
+        removed_part_pn = _join_unique(change.get("part_number") for change in matched_removed)
+        removed_part_desc = _join_unique(change.get("part_name") for change in matched_removed)
+        repair_person = (
+            _join_unique(change.get("operator") for change in matched_removed)
+            or _join_unique(change.get("operator") for change in matched_ups)
+            or str(item.get("engineer") or "").strip()
+            or str(raw.get("engineer_uid") or "").strip()
+        )
         row = {
             "id": item["id"],
             "doa_code": str(item.get("doa_code") or ""),
@@ -369,12 +417,16 @@ def _build_doa_repairs(
             "customer": customer,
             "customer_id": customer_id,
             "model": model,
-            "service_order": item["service_order"],
+            "service_order": service_order,
             "repair_count": quantity,
             "counted_repair_count": quantity if declaration_date else 0.0,
             "remark": "",
+            "defect_phenomenon": defect_phenomenon,
+            "removed_part_pn": removed_part_pn,
+            "removed_part_desc": removed_part_desc,
+            "repair_person": repair_person,
             "missing_quantity": item["repair_count"] in (None, ""),
-            "has_change": item["service_order"] in changed,
+            "has_change": service_order in ups_by_service,
             "data": item["raw"],
         }
         if (
@@ -753,18 +805,51 @@ async def get_doa_audit(filters: DoaFilters) -> dict[str, Any]:
     }
 
 
+def _matches_repair_keyword(row: dict[str, Any], keyword: str) -> bool:
+    needle = keyword.strip().lower()
+    if not needle:
+        return True
+    haystack = " ".join(
+        str(row.get(field) or "")
+        for field in (
+            "doa_code",
+            "id",
+            "sales_order",
+            "material_serial",
+            "service_order",
+            "customer",
+            "model",
+            "defect_phenomenon",
+            "removed_part_pn",
+            "removed_part_desc",
+            "repair_person",
+            "remark",
+        )
+    ).lower()
+    return needle in haystack
+
+
 async def get_doa_repairs(
     filters: DoaFilters,
     page: int,
     limit: int,
     replacement_only: bool = False,
     unmatched_only: bool = False,
+    keyword: str | None = None,
+    has_change: bool | None = None,
+    duplicate_only: bool = False,
 ) -> DoaRepairsResponse:
     rows = _filter_dated_repairs(
         await _doa_gateway_repairs(filters), filters, unmatched=unmatched_only
     )
     if replacement_only:
         rows = [row for row in rows if row["has_change"]]
+    elif has_change is not None:
+        rows = [row for row in rows if bool(row["has_change"]) is has_change]
+    if duplicate_only:
+        rows = [row for row in rows if bool(row.get("remark"))]
+    if keyword and keyword.strip():
+        rows = [row for row in rows if _matches_repair_keyword(row, keyword)]
     total = len(rows)
     selected = rows[(page - 1) * limit : page * limit]
     return DoaRepairsResponse(
@@ -782,6 +867,11 @@ async def get_doa_repairs(
                 repairCount=float(row.get("repair_count") or 0),
                 countedRepairCount=row["counted_repair_count"],
                 remark=row["remark"],
+                defectPhenomenon=str(row.get("defect_phenomenon") or ""),
+                removedPartPn=str(row.get("removed_part_pn") or ""),
+                removedPartDesc=str(row.get("removed_part_desc") or ""),
+                repairPerson=str(row.get("repair_person") or ""),
+                hasChange=bool(row.get("has_change")),
                 missingQuantity=row["missing_quantity"],
                 data=row.get("data") or {},
             )

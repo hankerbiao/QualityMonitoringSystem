@@ -227,6 +227,9 @@ async def doa_repairs(
     limit: int = Query(50, ge=1, le=50000),
     replacementOnly: bool = Query(False),
     unmatchedOnly: bool = Query(False),
+    keyword: str | None = Query(None, max_length=100),
+    hasChange: bool | None = Query(None),
+    duplicateOnly: bool = Query(False),
 ):
     return await get_doa_repairs(
         _filters(
@@ -246,4 +249,7 @@ async def doa_repairs(
         limit,
         replacement_only=replacementOnly,
         unmatched_only=unmatchedOnly,
+        keyword=keyword,
+        has_change=hasChange,
+        duplicate_only=duplicateOnly,
     )

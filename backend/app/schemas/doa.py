@@ -95,6 +95,11 @@ class DoaRepairItem(BaseModel):
     repairCount: float = 0
     countedRepairCount: float = 0
     remark: str = ""
+    defectPhenomenon: str = ""
+    removedPartPn: str = ""
+    removedPartDesc: str = ""
+    repairPerson: str = ""
+    hasChange: bool = False
     missingQuantity: bool = False
     data: dict = Field(default_factory=dict)
 

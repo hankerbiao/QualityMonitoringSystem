@@ -27,13 +27,17 @@ function repairRows(items: DoaRepairItem[]): Row[] {
     申报编号: item.doaCode || item.id, 销售订单: item.salesOrder, 序列号: item.materialSerial,
     受理日期: item.acceptedAt, 单号申报日期: item.declarationDate,
     客户: item.customer, 客户ID: item.customerId || '', 机型: item.model,
+    不良现象: item.defectPhenomenon ?? '',
+    '换下部件 PN': item.removedPartPn ?? '',
+    描述: item.removedPartDesc ?? '',
+    维修人: item.repairPerson ?? '',
     问题批次数量: item.missingQuantity ? '' : item.repairCount,
     计入数量: item.countedRepairCount ?? '',
     备注: item.remark ?? '',
   }));
 }
 
-const repairHeaders = ['申报编号', '销售订单', '序列号', '受理日期', '单号申报日期', '客户', '客户ID', '机型', '问题批次数量', '计入数量', '备注'];
+const repairHeaders = ['申报编号', '销售订单', '序列号', '受理日期', '单号申报日期', '客户', '客户ID', '机型', '不良现象', '换下部件 PN', '描述', '维修人', '问题批次数量', '计入数量', '备注'];
 
 export function buildDoaWorkbook(
   dashboard: DoaDashboard,

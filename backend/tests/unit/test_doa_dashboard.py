@@ -490,3 +490,231 @@ async def test_dashboard_exposes_same_snapshot_expiry_when_reused(monkeypatch):
     second = await doa_service.build_doa_dashboard(filters)
     assert first.cacheExpiresAt is not None
     assert first.cacheExpiresAt == second.cacheExpiresAt
+
+
+async def test_replacement_repairs_expose_defect_removed_parts_and_repair_person(monkeypatch):
+    async def all_orders(**_filters):
+        return [shipment("XNC1", 10, "2026-09-01")]
+
+    async def all_rows(view_id, **_filters):
+        if view_id == "SCS_DOA":
+            return [
+                {
+                    **doa("one", "XNC1", "是", 1),
+                    "service_order": "SH-1",
+                    "host_sn": "HOST-1",
+                    "detail_problem": "故障类型：Disk；Guest OS Disk Lost",
+                    "engineer": "王泽群",
+                },
+                {
+                    **doa("two", "XNC1", "是", 1),
+                    "service_order": "SH-1",
+                    "host_sn": "HOST-2",
+                    "problem_conclusion": "GPU报错，更换GPU",
+                    "engineer": "付东蔚",
+                },
+                {
+                    **doa("three", "XNC1", "是", 1),
+                    "service_order": "SH-3",
+                    "host_sn": "HOST-UNMATCHED",
+                    "detail_problem": "网卡链路降速",
+                    "engineer": "王刚",
+                },
+            ]
+        return [
+            {
+                "service_order": "SH-1",
+                "change_type": "换上-up",
+                "part_sn": "HOST-1",
+                "part_number": "NEW-1",
+                "part_name": "新硬盘",
+                "operator": "操作员A",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-1",
+                "change_type": "换下",
+                "part_sn": "HOST-1",
+                "part_number": "PN-DISK-1",
+                "part_name": "3.84T SSD",
+                "operator": "操作员A",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-1",
+                "change_type": "换下",
+                "part_sn": "HOST-1",
+                "part_number": "PN-DISK-1",
+                "part_name": "3.84T SSD",
+                "operator": "操作员A",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-1",
+                "change_type": "换下",
+                "part_sn": "HOST-1",
+                "part_number": "PN-CABLE-2",
+                "part_name": "SAS线缆",
+                "operator": "操作员B",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-1",
+                "change_type": "换下",
+                "part_sn": "HOST-1",
+                "part_number": "PN-REVOKED",
+                "part_name": "已撤销件",
+                "operator": "撤销员",
+                "is_revoked": True,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-1",
+                "change_type": "换下",
+                "part_sn": "HOST-2",
+                "part_number": "PN-GPU-9",
+                "part_name": "GPU 显卡",
+                "operator": "操作员C",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-3",
+                "change_type": "换上",
+                "part_sn": "HOST-OTHER",
+                "part_number": "NEW-NIC",
+                "part_name": "新网卡",
+                "operator": "操作员D",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-3",
+                "change_type": "换下",
+                "part_sn": "HOST-OTHER",
+                "part_number": "PN-NIC-1",
+                "part_name": "200G智能网卡",
+                "operator": "",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+        ]
+
+    monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
+    monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
+    monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
+
+    res = await doa_service.get_doa_repairs(
+        DoaFilters(dateFrom="2026-09-01", dateTo="2026-09-30"),
+        page=1,
+        limit=50,
+        replacement_only=True,
+    )
+
+    assert res.total == 3
+    by_id = {item.id: item for item in res.items}
+    assert by_id["one"].defectPhenomenon == "故障类型：Disk；Guest OS Disk Lost"
+    assert by_id["one"].removedPartPn == "PN-DISK-1；PN-CABLE-2"
+    assert by_id["one"].removedPartDesc == "3.84T SSD；SAS线缆"
+    assert by_id["one"].repairPerson == "操作员A；操作员B"
+
+    assert by_id["two"].defectPhenomenon == "GPU报错，更换GPU"
+    assert by_id["two"].removedPartPn == "PN-GPU-9"
+    assert by_id["two"].removedPartDesc == "GPU 显卡"
+    assert by_id["two"].repairPerson == "操作员C"
+
+    # When host_sn does not match change.part_sn, falls back to the service order's removed parts
+    # and falls back to 换上 operator when 换下 operator is blank.
+    assert by_id["three"].defectPhenomenon == "网卡链路降速"
+    assert by_id["three"].removedPartPn == "PN-NIC-1"
+    assert by_id["three"].removedPartDesc == "200G智能网卡"
+    assert by_id["three"].repairPerson == "操作员D"
+    assert by_id["three"].hasChange is True
+
+
+async def test_repairs_support_keyword_has_change_and_duplicate_filters(monkeypatch):
+    async def all_orders(**_filters):
+        return [shipment("XNC1", 10, "2026-09-01")]
+
+    async def all_rows(view_id, **_filters):
+        if view_id == "SCS_DOA":
+            return [
+                {
+                    **doa("rep1", "XNC1", "是", 1),
+                    "doa_type": "整机DOA",
+                    "doa_code": "KX202609100001",
+                    "service_order": "SH-1",
+                    "host_sn": "HOST-1",
+                    "detail_problem": "硬盘离线告警",
+                    "engineer": "王泽群",
+                },
+                {
+                    **doa("rep2", "XNC1", "是", 1),
+                    "doa_type": "整机DOA",
+                    "doa_code": "KX202609100002",
+                    "service_order": "SH-1",
+                    "host_sn": "HOST-1",
+                    "detail_problem": "重复报修硬盘离线",
+                    "engineer": "王泽群",
+                },
+                {
+                    **doa("norep", "XNC1", "是", 1),
+                    "doa_code": "KX202609100003",
+                    "service_order": "SH-2",
+                    "host_sn": "HOST-2",
+                    "detail_problem": "烤机重启恢复",
+                    "engineer": "李明",
+                },
+            ]
+        return [
+            {
+                "service_order": "SH-1",
+                "change_type": "换上-up",
+                "part_sn": "HOST-1",
+                "part_number": "NEW-1",
+                "part_name": "新盘",
+                "operator": "王泽群",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+            {
+                "service_order": "SH-1",
+                "change_type": "换下",
+                "part_sn": "HOST-1",
+                "part_number": "PN-DISK-1",
+                "part_name": "3.84T SSD",
+                "operator": "王泽群",
+                "is_revoked": False,
+                "is_5000_company": True,
+                "raw": {},
+            },
+        ]
+
+    monkeypatch.setattr(doa_service, "_DOA_SNAPSHOT_CACHE", doa_service.AsyncTTLCache())
+    monkeypatch.setattr(doa_service.data_gateway, "all_orders", all_orders)
+    monkeypatch.setattr(doa_service.scs_gateway, "all", all_rows)
+    filters = DoaFilters(dateFrom="2026-09-01", dateTo="2026-09-30")
+
+    unreplaced = await doa_service.get_doa_repairs(filters, 1, 50, has_change=False)
+    assert [(i.id, i.hasChange, i.repairPerson) for i in unreplaced.items] == [
+        ("norep", False, "李明")
+    ]
+
+    by_keyword = await doa_service.get_doa_repairs(filters, 1, 50, keyword="PN-DISK-1")
+    assert {i.id for i in by_keyword.items} == {"rep1", "rep2"}
+
+    duplicates = await doa_service.get_doa_repairs(filters, 1, 50, duplicate_only=True)
+    assert {i.id for i in duplicates.items} == {"rep1", "rep2"}

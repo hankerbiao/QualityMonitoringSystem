@@ -1,6 +1,6 @@
 import { requestJson } from './authApi';
 import { API_BASE_URL } from '../constants';
-import type { DoaAudit, DoaDashboard, DoaFilters, DoaOptions, DoaOrderItem, DoaOrdersResponse, DoaRawDashboard, DoaRawFilters, DoaRepairItem, DoaRepairsResponse } from '../types/doa';
+import type { DoaAudit, DoaDashboard, DoaFilters, DoaOptions, DoaOrderItem, DoaOrdersResponse, DoaRawDashboard, DoaRawFilters, DoaRepairItem, DoaRepairQueryOptions, DoaRepairsResponse } from '../types/doa';
 
 function query(filters: DoaFilters, extra: Record<string, string | number> = {}) {
   const params = new URLSearchParams();
@@ -22,10 +22,20 @@ export const doaApi = {
   async getAudit(filters: DoaFilters): Promise<DoaAudit> {
     return requestJson<DoaAudit>(`${API_BASE_URL}/doa/audit${query(filters)}`);
   },
-  async getRepairs(filters: DoaFilters, page = 1, limit = 50, replacementOnly = false, unmatchedOnly = false): Promise<DoaRepairsResponse> {
+  async getRepairs(
+    filters: DoaFilters,
+    page = 1,
+    limit = 50,
+    replacementOnly = false,
+    unmatchedOnly = false,
+    options?: DoaRepairQueryOptions,
+  ): Promise<DoaRepairsResponse> {
     const extra: Record<string, string | number> = { page, limit };
     if (replacementOnly) extra.replacementOnly = 'true';
     if (unmatchedOnly) extra.unmatchedOnly = 'true';
+    if (options?.keyword?.trim()) extra.keyword = options.keyword.trim();
+    if (!replacementOnly && options?.hasChange !== undefined) extra.hasChange = String(options.hasChange);
+    if (options?.duplicateOnly) extra.duplicateOnly = 'true';
     return requestJson<DoaRepairsResponse>(`${API_BASE_URL}/doa/repairs${query(filters, extra)}`);
   },
   async getOrders(filters: DoaFilters, page = 1, limit = 50): Promise<DoaOrdersResponse> {
@@ -44,11 +54,17 @@ export const doaApi = {
       if (items.length === total) return items;
     }
   },
-  async getAllRepairs(filters: DoaFilters, replacementOnly = false, limit = 1000, unmatchedOnly = false): Promise<DoaRepairItem[]> {
+  async getAllRepairs(
+    filters: DoaFilters,
+    replacementOnly = false,
+    limit = 1000,
+    unmatchedOnly = false,
+    options?: DoaRepairQueryOptions,
+  ): Promise<DoaRepairItem[]> {
     const items: DoaRepairItem[] = [];
     let total: number | undefined;
     for (let page = 1; ; page++) {
-      const result = await doaApi.getRepairs(filters, page, limit, replacementOnly, unmatchedOnly);
+      const result = await doaApi.getRepairs(filters, page, limit, replacementOnly, unmatchedOnly, options);
       if (total !== undefined && result.total !== total) throw new Error('报修数据已变化，请重新导出');
       total = result.total;
       if (result.page !== page || result.items.length > limit || items.length + result.items.length > total || (items.length + result.items.length < total && result.items.length !== limit)) {
