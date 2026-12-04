@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
-  ArrowRight,
-  BarChart3,
   ChevronDown,
   Clock,
   Download,
@@ -13,15 +11,6 @@ import {
   Info,
   RotateCcw,
 } from "lucide-react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { doaApi } from "../api/doaApi";
 import { readDoaCache, readDoaOptionsCache, writeDoaCache, writeDoaOptionsCache } from "../api/doaCache";
 import type {
@@ -35,6 +24,8 @@ import { DashboardLoading } from "../components/shared/DashboardLoading";
 import { HelpTooltip } from "../components/shared/HelpTooltip";
 import { DateRangePicker } from "../components/shared/DateRangePicker";
 import { MultiSelect } from "../components/shared/MultiSelect";
+import { DoaReportSection } from "../components/doa/DoaReportSection";
+import { DoaPeriodTable } from "../components/doa/DoaPeriodTable";
 import { buildDoaWorkbook } from "../components/doa/exportData";
 import { useAuth } from "../context/AuthContext";
 import { formatLocalDate, recentDateRange } from "../utils/dateRange";
@@ -98,29 +89,6 @@ function formatDateTime(value: string | null | undefined) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
-function periodLabel(value: string) {
-  if (value.length === 7) return value.replace("-", ".");
-  if (value.length === 10) return value.slice(5).replace("-", ".");
-  return value;
-}
-function filtersForPeriod(filters: DoaFilters, period: string): DoaFilters {
-  if (filters.timeGranularity === "day")
-    return { ...filters, acceptedDateFrom: period, acceptedDateTo: period };
-  if (filters.timeGranularity === "year")
-    return {
-      ...filters,
-      acceptedDateFrom: `${period}-01-01`,
-      acceptedDateTo: `${period}-12-31`,
-    };
-  const [year, month] = period.split("-").map(Number);
-  if (!year || !month) return filters;
-  const lastDay = String(new Date(year, month, 0).getDate()).padStart(2, "0");
-  return {
-    ...filters,
-    acceptedDateFrom: `${period}-01`,
-    acceptedDateTo: `${period}-${lastDay}`,
-  };
-}
 function Stat({
   label,
   value,
@@ -169,12 +137,6 @@ export default function DoaPage() {
   const [reportExporting, setReportExporting] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [unmatchedExpanded, setUnmatchedExpanded] = useState(false);
-  const [rankingDimension, setRankingDimension] = useState<
-    "customer" | "model"
-  >("customer");
-  const [rankingMetric, setRankingMetric] = useState<"repairRate" | "replacementRate">("repairRate");
-  const [expandedRanking, setExpandedRanking] = useState<{ dimension: "customer" | "model"; key: string } | null>(null);
-  const [showAllRemovedPns, setShowAllRemovedPns] = useState(false);
   const requestId = useRef(0);
   const reportExportInProgress = useRef(false);
   const canExportAudit = user?.role === "admin" || user?.dashboardPermissions?.includes("doa-repairs");
@@ -320,19 +282,6 @@ export default function DoaPage() {
   const selectedModels = filters.models?.length ? filters.models : filters.model ? [filters.model] : [];
   const invalidDateQuantity = summary?.invalidDeclarationDateQuantity ?? 0;
   const unmatchedModelQuantity = data?.byModel.find(item => item.key === "未匹配机型")?.repairCount ?? 0;
-  const rankingItems = [
-    ...(rankingDimension === "customer"
-      ? data?.byCustomer || []
-      : data?.byModel || []),
-  ]
-    .sort((a, b) => (b[rankingMetric] ?? -1) - (a[rankingMetric] ?? -1))
-    .slice(0, 10);
-  const rankingMax = Math.max(0, ...rankingItems.map((item) => item[rankingMetric] ?? 0));
-  const removedPartTypes = data?.removedPartTypes ?? [];
-  const removedPartNumbers = data?.removedPartNumbers ?? [];
-  const visibleRemovedPartNumbers = showAllRemovedPns ? removedPartNumbers : removedPartNumbers.slice(0, 20);
-  const removedPartTypeMax = Math.max(0, ...removedPartTypes.map((item) => item.count));
-  const removedPartNumberMax = Math.max(0, ...removedPartNumbers.map((item) => item.count));
   const filterSummary = [
     `日期 ${filters.dateFrom || filters.dateTo
       ? `${filters.dateFrom || "不限"} 至 ${filters.dateTo || "不限"}`
@@ -573,263 +522,24 @@ export default function DoaPage() {
             </div>}
           </div>
         </section>}
-        <section className="grid gap-2.5 lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)]">
-          <div className="min-w-0 border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 sm:px-4">
-              <div className="flex items-center gap-1">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  <BarChart3 className="mr-2 inline size-4 text-emerald-700" />报修与换件趋势
-                </h2>
-                <HelpTooltip label="查看报修与换件趋势说明">报修按申报单号日期，出货按实际发货日期，分别归入日、月或年。每期报修率 = 当期去重后的报修问题批次数量 ÷ 当期实际出货量 × 100%；换件率使用当期有效换件报修的问题批次数量作为分子。出货数量为 0 时不显示比率，日期无效的申报不计入趋势。</HelpTooltip>
-              </div>
-              <div className="flex items-center gap-3 text-xs font-medium">
-                <span className="inline-flex items-center gap-1.5 text-emerald-700">
-                  <span className="size-2 rounded-sm bg-emerald-600" />
-                  报修率
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-sky-700">
-                  <span className="size-2 rounded-sm bg-sky-600" />
-                  换件率
-                </span>
-              </div>
-            </div>
-            <div className="h-[240px] px-1 pb-2 pt-2 sm:px-4">
-              {loading ? (
-                <div className="flex h-full items-center justify-center text-sm text-slate-500">
-                  加载中…
-                </div>
-              ) : !data?.trend.length ? (
-                <div className="flex h-full items-center justify-center text-sm text-slate-500">
-                  暂无周期趋势数据
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={data.trend}
-                    margin={{ top: 4, right: 12, bottom: 0, left: 0 }}
-                  >
-                    <CartesianGrid
-                      stroke="var(--chart-grid)"
-                      strokeDasharray="3 3"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="period"
-                      tickFormatter={periodLabel}
-                      tick={{ fontSize: 12, fill: "var(--chart-label)" }}
-                      tickLine={false}
-                      axisLine={false}
-                      minTickGap={24}
-                    />
-                    <YAxis
-                      tickFormatter={(value: number) => `${value}%`}
-                      tick={{ fontSize: 12, fill: "var(--chart-label)" }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={55}
-                      domain={[0, "auto"]}
-                    />
-                    <Tooltip
-                      labelFormatter={(label) => `周期 ${label}`}
-                      formatter={(value, name) => [
-                        value == null ? "—" : `${Number(value).toFixed(2)}%`,
-                        name === "repairRate" ? "DOA 报修率" : "DOA 换件率",
-                      ]}
-                      contentStyle={{
-                        borderRadius: 8,
-                        borderColor: "var(--chart-tooltip-border)",
-                        backgroundColor: "var(--chart-tooltip-background)",
-                        color: "var(--chart-tooltip-text)",
-                        fontSize: 12,
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="repairRate"
-                      stroke="var(--chart-series-green)"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: "var(--chart-series-green)", strokeWidth: 0 }}
-                      connectNulls={false}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="replacementRate"
-                      stroke="var(--chart-series-blue)"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: "var(--chart-series-blue)", strokeWidth: 0 }}
-                      connectNulls={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-          <div className="min-w-0 border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 sm:px-4">
-              <div className="flex items-center gap-1"><h2 className="text-sm font-semibold text-slate-900">维度排行</h2>
-                <HelpTooltip label="查看客户与机型排行说明">按客户或机型分别汇总有效报修、换件数量和实际出货量，再计算报修率或换件率。按所选比率降序显示前 10 项，出货数量为 0 时比率显示“—”。机型直接使用 SCS 主机型号字段，未返回或冲突的归为“未匹配机型”；客户优先使用 KK 出货明细的 NAME_ZU。报修和换件按销售订单号关联唯一的客户名称，缺少时依次使用申报客户、订单关联名称或客户 ID。</HelpTooltip>
-              </div>
-              <div role="group" aria-label="排行维度" className="inline-flex border border-slate-200">
-                <button type="button" aria-pressed={rankingDimension === "customer"} onClick={() => setRankingDimension("customer")} className={`h-8 px-3 text-xs font-medium transition-colors ${rankingDimension === "customer" ? "bg-slate-900 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}>客户</button>
-                <button type="button" aria-pressed={rankingDimension === "model"} onClick={() => setRankingDimension("model")} className={`h-8 border-l border-slate-200 px-3 text-xs font-medium transition-colors ${rankingDimension === "model" ? "bg-slate-900 text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}>机型</button>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-1 sm:px-4">
-              <span className="text-xs text-slate-500">按所选指标排序</span>
-              <div role="group" aria-label="排行指标" className="inline-flex rounded border border-slate-200 text-xs">
-                <button type="button" aria-pressed={rankingMetric === "repairRate"} onClick={() => setRankingMetric("repairRate")} className={`px-2.5 py-1 ${rankingMetric === "repairRate" ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-50"}`}>报修率</button>
-                <button type="button" aria-pressed={rankingMetric === "replacementRate"} onClick={() => setRankingMetric("replacementRate")} className={`border-l border-slate-200 px-2.5 py-1 ${rankingMetric === "replacementRate" ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-50"}`}>换件率</button>
-              </div>
-            </div>
-            <div className="max-h-[240px] overflow-y-auto" aria-busy={loading}>
-              {!loading && rankingItems.map((item, index) => {
-                const expanded = expandedRanking?.dimension === rankingDimension && expandedRanking.key === item.key;
-                const detailFilters = rankingDimension === "customer"
-                  ? { ...filters, customer: "", customers: [item.key] }
-                  : { ...filters, model: "", models: [item.key] };
-                return (
-                <div
-                  key={item.key}
-                  className="border-b border-slate-100 text-xs last:border-0"
-                >
-                  <button type="button" aria-expanded={expanded} aria-label={`${item.key || "未填写"} ${expanded ? "收起" : "查看"}详情`} onClick={() => setExpandedRanking(expanded ? null : { dimension: rankingDimension, key: item.key })} className="block w-full px-3 py-2 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-emerald-600 sm:px-4">
-                  <span className="flex items-center gap-2">
-                    <span className="w-4 shrink-0 font-mono text-slate-400">{String(index + 1).padStart(2, "0")}</span>
-                    <span className="min-w-0 flex-1 truncate font-semibold text-slate-800" title={item.key}>{item.key || "未填写"}</span>
-                    <span className="font-mono font-semibold tabular-nums text-slate-900">{rate(item[rankingMetric])}</span>
-                    <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`} />
-                  </span>
-                  <span className="ml-6 mt-1.5 flex items-center gap-3">
-                    <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-                      <span className={`block h-full rounded-full ${rankingMetric === "repairRate" ? "bg-emerald-600" : "bg-sky-600"}`} style={{ width: `${rankingMax > 0 ? Math.max(0, (item[rankingMetric] ?? 0) / rankingMax * 100) : 0}%` }} />
-                    </span>
-                    <span className="shrink-0 tabular-nums text-slate-500">出货 {num(item.shippedCount)}</span>
-                  </span>
-                  </button>
-                  {expanded && <div className="space-y-2 border-t border-slate-100 bg-slate-50 px-4 py-3">
-                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-slate-600">
-                      <div><dt>问题批次数量</dt><dd className="mt-0.5 font-semibold tabular-nums text-slate-900">{num(item.repairCount)}</dd></div>
-                      <div><dt>报修率</dt><dd className="mt-0.5 font-semibold tabular-nums text-emerald-700">{rate(item.repairRate)}</dd></div>
-                      <div><dt>换件不良数量</dt><dd className="mt-0.5 font-semibold tabular-nums text-slate-900">{num(item.replacementCount)}</dd></div>
-                      <div><dt>换件率</dt><dd className="mt-0.5 font-semibold tabular-nums text-sky-700">{rate(item.replacementRate)}</dd></div>
-                    </dl>
-                    <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-200 pt-2">
-                      <Link className="font-medium text-blue-700 hover:underline" to={`/doa/repairs?${doaApi.buildQuery(detailFilters)}`}>报修明细 <ArrowRight className="inline size-3" /></Link>
-                      <Link className="font-medium text-blue-700 hover:underline" to={`/doa/repairs?${doaApi.buildQuery(detailFilters, { replacementOnly: "true" })}`}>换件明细 <ArrowRight className="inline size-3" /></Link>
-                    </div>
-                  </div>}
-                </div>
-              );})}
-              {loading ? <p className="px-3 py-12 text-center text-sm text-slate-500">加载中…</p> : !rankingItems.length && (
-                <p className="px-3 py-12 text-center text-sm text-slate-500">暂无数据</p>
-              )}
-            </div>
-          </div>
-        </section>
-        <section aria-label="换下部件统计" className="grid gap-2.5 lg:grid-cols-2">
-          <article className="min-w-0 border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 sm:px-4">
-              <div className="flex items-center gap-1">
-                <h2 className="text-sm font-semibold text-slate-900">换下部件类型分布</h2>
-                <HelpTooltip label="查看换下部件类型统计口径">按当前 DOA 日期、客户和机型筛选关联的 SCS 服务单，统计未撤销“换下”记录中的备件名称；空名称归为“未填写”。每条换下记录计一次。</HelpTooltip>
-              </div>
-              <span className="text-xs tabular-nums text-slate-500">{num(removedPartTypes.reduce((total, item) => total + item.count, 0))} 条</span>
-            </div>
-            <div className="max-h-[300px] space-y-2 overflow-y-auto px-3 py-3 sm:px-4">
-              {loading ? <p className="py-8 text-center text-sm text-slate-500">加载中…</p> : !removedPartTypes.length ? (
-                <p className="py-8 text-center text-sm text-slate-500">暂无换下记录</p>
-              ) : removedPartTypes.map((item) => (
-                <div key={item.key}>
-                  <div className="mb-1 flex items-center gap-3 text-xs">
-                    <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={item.key}>{item.key}</span>
-                    <span className="shrink-0 font-mono tabular-nums text-slate-600">{num(item.count)} 条</span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-                    <div className="h-full rounded-full bg-emerald-600" style={{ width: `${removedPartTypeMax ? item.count / removedPartTypeMax * 100 : 0}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </article>
-          <article className="min-w-0 border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 sm:px-4">
-              <div className="flex items-center gap-1">
-                <h2 className="text-sm font-semibold text-slate-900">换下部件 PN 排名</h2>
-                <HelpTooltip label="查看换下部件 PN 统计口径">按当前 DOA 日期、客户和机型筛选关联的 SCS 服务单，统计未撤销“换下”记录中的 PN；空 PN 归为“未填写”。每条换下记录计一次。</HelpTooltip>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs tabular-nums text-slate-500">{num(removedPartNumbers.reduce((total, item) => total + item.count, 0))} 条</span>
-                {removedPartNumbers.length > 20 && <button type="button" onClick={() => setShowAllRemovedPns((value) => !value)} className="text-xs font-medium text-blue-700 hover:underline">{showAllRemovedPns ? "收起" : `显示全部 ${num(removedPartNumbers.length)} 项`}</button>}
-              </div>
-            </div>
-            <div className="max-h-[300px] space-y-2 overflow-y-auto px-3 py-3 sm:px-4">
-              {loading ? <p className="py-8 text-center text-sm text-slate-500">加载中…</p> : !removedPartNumbers.length ? (
-                <p className="py-8 text-center text-sm text-slate-500">暂无换下记录</p>
-              ) : visibleRemovedPartNumbers.map((item, index) => (
-                <div key={item.key}>
-                  <div className="mb-1 flex items-center gap-3 text-xs">
-                    <span className="w-6 shrink-0 font-mono text-slate-400">{String(index + 1).padStart(2, "0")}</span>
-                    <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={item.key}>{item.key}</span>
-                    <span className="shrink-0 font-mono tabular-nums text-slate-600">{num(item.count)} 条</span>
-                  </div>
-                  <div className="ml-6 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-                    <div className="h-full rounded-full bg-sky-600" style={{ width: `${removedPartNumberMax ? item.count / removedPartNumberMax * 100 : 0}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </article>
-        </section>
-        <section className="border border-slate-200 bg-white">
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
-            <div className="flex items-center gap-1"><h2 className="text-sm font-semibold text-slate-900">周期明细</h2><HelpTooltip label="查看周期明细说明">
-              <p>报修按申报单号日期，出货按实际发货日期，分别按日、月或年汇总。</p>
-              <p className="mt-1">报修服务器数为当期有效报修的非空序列号去重数；报修率和换件率分别以问题批次数量、有效换件报修的问题批次数量为分子，除以当期出货数量，再乘以 100%。</p>
-              <p className="mt-1">有效报修需判定结果为“是”、非待受理且问题批次数量非空。申报日期异常不计入；机型直接使用 SCS 主机型号字段，未返回或冲突的单独归类。</p>
-            </HelpTooltip></div>
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs text-slate-500">{loading ? "加载中…" : `${num(data?.trend.length ?? 0)} 个周期`}</span>
-              {canExportAudit && <button type="button" onClick={exportAudit} disabled={exporting || loading} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Download className="size-4" />{exporting ? "导出中…" : "导出核对数据"}</button>}
-            </div>
-          </div>
-          <div className="overflow-x-auto border-t border-slate-200">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50">
-                  <th className="px-4 py-2 text-xs font-semibold text-slate-700">时间</th>
-                  <th className="px-4 py-2 text-xs font-semibold text-slate-700">报修服务器数</th>
-                  <th className="px-4 py-2 text-xs font-semibold text-slate-700">报修率</th>
-                  <th className="px-4 py-2 text-xs font-semibold text-slate-700">换件不良数量</th>
-                  <th className="px-4 py-2 text-xs font-semibold text-slate-700">换件率</th>
-                  <th className="px-4 py-2 text-xs font-semibold text-slate-700">当期出货量</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {!loading && (data?.trend || []).map((item) => (
-                  <tr key={item.period} className="transition-colors hover:bg-emerald-50/40">
-                    <td className="px-4 py-2 font-medium text-slate-800">{item.period}</td>
-                    <td className="px-4 py-2 font-mono">
-                      <Link className="text-blue-700 underline-offset-2 hover:underline" to={`/doa/repairs?${doaApi.buildQuery(filtersForPeriod(filters, item.period))}`}>
-                        {num(item.repairServerCount)}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-2 font-mono font-semibold text-emerald-700">{rate(item.repairRate)}</td>
-                    <td className="px-4 py-2 font-mono">
-                      <Link className="text-blue-700 underline-offset-2 hover:underline" to={`/doa/repairs?${doaApi.buildQuery(filtersForPeriod(filters, item.period), { replacementOnly: "true" })}`}>
-                        {num(item.replacementCount)}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-2 font-mono font-semibold text-sky-700">{rate(item.replacementRate)}</td>
-                    <td className="px-4 py-2 font-mono"><Link className="text-blue-700 hover:underline" to={`/doa/orders?${doaApi.buildQuery(filtersForPeriod(filters, item.period))}`}>{num(item.shippedCount)}</Link></td>
-                  </tr>
-                ))}
-                {loading ? <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">加载中…</td></tr> : !data?.trend.length && (
-                  <tr><td colSpan={6} className="px-4 py-16 text-center text-sm text-slate-500">暂无周期统计数据</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <DoaReportSection
+          data={data}
+          filters={filters}
+          loading={loading}
+          onQuickFilter={(dimension, key) =>
+            dimension === "customer"
+              ? apply({ customers: [key], customer: "" })
+              : apply({ models: [key], model: "" })
+          }
+        />
+        <DoaPeriodTable
+          trend={data?.trend ?? []}
+          filters={filters}
+          loading={loading}
+          canExportAudit={canExportAudit}
+          exporting={exporting}
+          onExportAudit={() => void exportAudit()}
+        />
         </>)}
       </main>
     </div>
